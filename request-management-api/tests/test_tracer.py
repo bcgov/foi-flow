@@ -45,12 +45,21 @@ def test_tracer_initializes_once_without_sbc_or_flask_opentracing(tracing):
     assert configurations == [{
         "service_name": "Authentication Services",
         "config": {
-            "sampler": {"type": "const", "param": 1},
+            "sampler": {"type": "const", "param": 0},
             "logging": True,
             "reporter_batch_size": 1,
             "trace_id_header": "registries-trace-id",
         },
     }]
+
+
+def test_tracer_configuration_samples_no_spans(tracing):
+    """Sampled spans leak under eventlet (FOIMOD-5537), so the sampler must keep none."""
+    tracer_type, _, configurations = tracing
+    tracer_type.get_instance()
+    sampler = jaeger_client.Config(**configurations[0]).sampler
+    sampled, _ = sampler.is_sampled(trace_id=1, operation="requests")
+    assert sampled is False
 
 
 @pytest.mark.parametrize("result,status", [
