@@ -1,7 +1,18 @@
-from threading import Thread
+import threading
 import eventlet
+
+# Python 3.13 binds threading._active_limbo_lock as a default argument of
+# _DeleteDummyThreadOnDel.__del__, where eventlet cannot green it. Detach it
+# before patching and rebind it to the greened lock afterwards.
+_dummy_thread_del = getattr(getattr(threading, "_DeleteDummyThreadOnDel", None), "__del__", None)
+if _dummy_thread_del is not None and _dummy_thread_del.__defaults__:
+    _dummy_thread_del.__defaults__ = (None,) + _dummy_thread_del.__defaults__[1:]
+
 #Monkey patch to allow for async actions (aka multiple workers)
 eventlet.monkey_patch()
+
+if _dummy_thread_del is not None and _dummy_thread_del.__defaults__:
+    _dummy_thread_del.__defaults__ = (threading._active_limbo_lock,) + _dummy_thread_del.__defaults__[1:]
 
 
 import os
@@ -16,6 +27,8 @@ from flask import current_app
 from request_api.utils.redissubscriber import RedisSubscriberService
 from request_api.services.publication_events.completed_stream_consumer import PublicationCompletedStreamConsumer
 from request_api.services.publication_events.scheduler import PublicationPrePublishingScheduler
+from request_api.services.external.n8nworkflowoutboxdispatcher import N8NWorkflowOutboxDispatcher, dispatcherenabled
+from request_api.services.workflowengine import isn8n
 import logging
 
 @socketio.on('connect')
@@ -90,6 +103,13 @@ if __name__ == "__main__":
             publication_prepublishing_scheduler.start()
         except Exception as exception:
             logging.error("Unable to start publication pre-publishing scheduler: %s", exception)
+
+    if isn8n() and dispatcherenabled():
+        try:
+            n8n_outbox_dispatcher = N8NWorkflowOutboxDispatcher.from_env(app=APP)
+            n8n_outbox_dispatcher.start()
+        except Exception as exception:
+            logging.exception("Unable to start n8n workflow outbox dispatcher: %s", exception)
 
     socketio.run(
         APP,
