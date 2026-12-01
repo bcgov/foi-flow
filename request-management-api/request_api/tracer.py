@@ -43,7 +43,11 @@ class Tracer:
             # Preserve the existing service name and propagation header.
             service_name='Authentication Services',
             config={
-                'sampler': {'type': 'const', 'param': 1},
+                # Spans are not sampled, so none are reported (FOIMOD-5537). Under
+                # eventlet with tornado >= 6.2, reported spans are queued on the Jaeger
+                # reporter's event loop without waking it, and each one keeps its request
+                # in memory for the life of the process.
+                'sampler': {'type': 'const', 'param': 0},
                 'logging': True,
                 'reporter_batch_size': 1,
                 'trace_id_header': 'registries-trace-id',
