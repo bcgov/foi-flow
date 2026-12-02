@@ -1,5 +1,10 @@
-import React, { useEffect, useMemo } from "react";
-import { DataGrid } from "@mui/x-data-grid";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  DataGrid,
+  GridToolbarColumnsButton,
+  GridToolbarContainer,
+} from "@mui/x-data-grid";
+import Button from "@mui/material/Button";
 import "../dashboard.scss";
 import useStyles from "../CustomStyle";
 import { useDispatch, useSelector } from "react-redux";
@@ -21,6 +26,29 @@ import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
 import clsx from "clsx";
 import { CustomFooter } from "../CustomFooter"
+import {
+  clearColumnVisibility,
+  getDefaultColumnVisibility,
+  isDefaultColumnVisibility,
+  loadColumnVisibility,
+  normalizeColumnVisibility,
+  saveColumnVisibility,
+} from "../columnPreferences";
+
+// IMP-02 (POC): lets users choose which supported queue columns are shown.
+const QueueColumnsToolbar = ({ onRestoreDefault, isDefault }) => (
+  <GridToolbarContainer sx={{ justifyContent: "flex-end", gap: 1 }}>
+    <GridToolbarColumnsButton sx={{ color: "#38598A" }} />
+    <Button
+      size="small"
+      sx={{ color: "#38598A" }}
+      onClick={onRestoreDefault}
+      disabled={isDefault}
+    >
+      Restore team default
+    </Button>
+  </GridToolbarContainer>
+);
 
 const Queue = ({ userDetail, tableInfo, isOITeam }) => {
   const dispatch = useDispatch();
@@ -84,6 +112,30 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
   const columns = useMemo(() => {
     return tableInfo?.columns || [];
   }, [tableInfo]);
+
+  const username = userDetail?.preferred_username;
+  const queueKey = tableInfo?.queueKey;
+  const [columnVisibilityModel, setColumnVisibilityModel] = useState(() =>
+    loadColumnVisibility(username, queueKey, columns)
+  );
+
+  useEffect(() => {
+    setColumnVisibilityModel(loadColumnVisibility(username, queueKey, columns));
+  }, [username, queueKey, columns]);
+
+  const handleColumnVisibilityChange = useCallback(
+    (model) => {
+      const nextModel = normalizeColumnVisibility(columns, model);
+      setColumnVisibilityModel(nextModel);
+      saveColumnVisibility(username, queueKey, nextModel);
+    },
+    [columns, username, queueKey]
+  );
+
+  const restoreDefaultColumns = useCallback(() => {
+    clearColumnVisibility(username, queueKey);
+    setColumnVisibilityModel(getDefaultColumnVisibility(columns));
+  }, [columns, username, queueKey]);
 
   const rows = useMemo(() => {
     return requestQueue?.data || [];
@@ -298,8 +350,17 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
           onPageSizeChange={(newpageSize) =>
             dispatch(setQueueParams({ ...queueParams, rowsState: { ...rowsState, pageSize: newpageSize } }))
           }
+          columnVisibilityModel={columnVisibilityModel}
+          onColumnVisibilityModelChange={handleColumnVisibilityChange}
           components={{
-            Footer: () => <CustomFooter rowCount={requestQueue?.meta?.total || 0} defaultSortModel={tableInfo?.sort || []} footerFor={"queue"}></CustomFooter>
+            Footer: () => <CustomFooter rowCount={requestQueue?.meta?.total || 0} defaultSortModel={tableInfo?.sort || []} footerFor={"queue"}></CustomFooter>,
+            ...(queueKey && { Toolbar: QueueColumnsToolbar }),
+          }}
+          componentsProps={{
+            toolbar: {
+              onRestoreDefault: restoreDefaultColumns,
+              isDefault: isDefaultColumnVisibility(columns, columnVisibilityModel),
+            },
           }}
           sortingOrder={["desc", "asc"]}
           sortModel={[sortModel[0]]}

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { useDispatch, useSelector, useContext } from "react-redux";
 import { push } from "connected-react-router";
 import FOI_COMPONENT_CONSTANTS from "../../../../constants/FOI/foiComponentConstants";
@@ -30,7 +30,7 @@ const useStyles = makeStyles(() => ({
 
 const Dashboard = ({ userDetail }) => {
   const user = useSelector((state) => state.user.userDetail);
-  const tableInfo = getTableInfo(user.groups);
+  const tableInfo = useMemo(() => getTableInfo(user.groups), [user.groups]);
   const eventQueueTableInfo = getIAOEventQueueTableInfo();
   const classes = useStyles();
   const dispatch = useDispatch();

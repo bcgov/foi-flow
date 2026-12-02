@@ -19,6 +19,47 @@ import {
   formatDate,
 } from "../../../../helper/FOI/helper";
 
+// IMP-02 (POC): columns users can add to their queue. The queue API already
+// returns these fields for Intake, Processing and Flex queues.
+const optionalCfrDueColumn = {
+  field: "cfrduedate",
+  headerName: "CFR DUE",
+  flex: 1,
+  headerAlign: "left",
+  valueGetter: (params) =>
+    formatDate(params.row.cfrduedate, "MMM dd yyyy").toUpperCase(),
+  hideByDefault: true,
+};
+
+const optionalPagesColumn = {
+  field: "requestpagecount",
+  headerName: "PAGES",
+  headerAlign: "left",
+  flex: 0.5,
+  valueGetter: (params) => parseInt(params.row.requestpagecount),
+  renderCell: pagecountcellTooltipRender,
+  hideByDefault: true,
+};
+
+const optionalReceivedDateColumn = {
+  field: "receivedDate",
+  headerName: "RECEIVED DATE",
+  headerAlign: "left",
+  valueGetter: getReceivedDate,
+  flex: 1,
+  hideByDefault: true,
+};
+
+const optionalExtensionsColumn = {
+  field: "extensions",
+  headerName: "EXT.",
+  headerAlign: "left",
+  flex: 0.5,
+  valueGetter: (params) =>
+    params.row.extensions === undefined ? "N/A" : params.row.extensions,
+  hideByDefault: true,
+};
+
 const ProcessingTeamColumns = [
   {
     field: "flags",
@@ -26,6 +67,7 @@ const ProcessingTeamColumns = [
     headerName: "FLAGS",
     headerAlign: "left",
     renderCell: displayQueueFlagIcons,
+    hideable: false,
     // cellClassName: 'foi-dashboard-',
     // flex: 1,
   },
@@ -35,6 +77,7 @@ const ProcessingTeamColumns = [
     headerAlign: "left",
     width: 160,
     renderCell: cellTooltipRender,
+    hideable: false,
   },
   {
     field: "applicantName",
@@ -115,6 +158,7 @@ const ProcessingTeamColumns = [
     valueGetter: (params) => parseInt(params.row.requestpagecount),
     renderCell: pagecountcellTooltipRender,
   },
+  optionalReceivedDateColumn,
 ];
 
 const IntakeTeamColumns = [
@@ -123,6 +167,7 @@ const IntakeTeamColumns = [
     headerName: "FLAGS",
     headerAlign: "left",
     renderCell: displayQueueFlagIcons,
+    hideable: false,
   },
   {
     field: "axisRequestId",
@@ -130,6 +175,7 @@ const IntakeTeamColumns = [
     headerAlign: "left",
     width: 160,
     renderCell: cellTooltipRender,
+    hideable: false,
   },
   {
     field: "selectedMinistries",
@@ -222,6 +268,8 @@ const IntakeTeamColumns = [
     valueGetter: getReceivedDate,
     flex: 1,
   },
+  optionalCfrDueColumn,
+  optionalPagesColumn,
 ];
 
 const FlexTeamColumns = [
@@ -230,6 +278,7 @@ const FlexTeamColumns = [
     headerName: "FLAGS",
     headerAlign: "left",
     renderCell: displayQueueFlagIcons,
+    hideable: false,
   },
   {
     field: "axisRequestId",
@@ -237,6 +286,7 @@ const FlexTeamColumns = [
     headerAlign: "left",
     width: 160,
     renderCell: cellTooltipRender,
+    hideable: false,
   },
   {
     field: "applicantName",
@@ -299,6 +349,8 @@ const FlexTeamColumns = [
     valueGetter: getReceivedDate,
     flex: 1,
   },
+  optionalExtensionsColumn,
+  optionalPagesColumn,
 ];
 
 const OITeamColumns = [
@@ -368,34 +420,37 @@ const OITeamColumns = [
   },
 ];
 
-const defaultTableInfo = {
-  sort: [{ field: "defaultSorting", sort: "asc" }],
+const defaultSort = [{ field: "defaultSorting", sort: "asc" }];
+
+// queueKey identifies the queue for saved column preferences (IMP-02).
+// OI keeps fixed columns for the POC, so it has no queueKey.
+const buildTableInfo = (columns, queueKey, sort = defaultSort) => ({
+  columns,
+  queueKey,
+  sort,
   noAssignedClassName: "not-assigned",
-};
+});
 
 const getTableInfo = (userGroups) => {
   if (!userGroups || isIntakeTeam(userGroups)) {
-    defaultTableInfo.columns = IntakeTeamColumns;
-    defaultTableInfo.sort = [{ field: "intakeSorting", sort: "asc" }];
-    return defaultTableInfo;
+    return buildTableInfo(IntakeTeamColumns, "intake", [
+      { field: "intakeSorting", sort: "asc" },
+    ]);
   }
 
   if (isProcessingTeam(userGroups)) {
-    defaultTableInfo.columns = ProcessingTeamColumns;
-    return defaultTableInfo;
+    return buildTableInfo(ProcessingTeamColumns, "processing");
   }
 
   if (isFlexTeam(userGroups)) {
-    defaultTableInfo.columns = FlexTeamColumns;
-    return defaultTableInfo;
+    return buildTableInfo(FlexTeamColumns, "flex");
   }
 
   if (isOITeam(userGroups)) {
-    defaultTableInfo.columns = OITeamColumns;
-    return defaultTableInfo;
+    return buildTableInfo(OITeamColumns, undefined);
   }
 
-  return defaultTableInfo;
+  return buildTableInfo(undefined, undefined);
 };
 
 export { getTableInfo };
