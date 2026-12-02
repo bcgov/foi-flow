@@ -765,6 +765,10 @@ const FOIRequest = React.memo(({ userDetail, openApplicantProfileModal }) => {
   const [recordsUploading, setRecordsUploading] = React.useState(false);
   const [CFRUnsaved, setCFRUnsaved] = React.useState(false);
   const [headerValue, setHeader] = useState("");
+  
+  const initialApplicationFeeState = useSelector((state) => state.foiRequests.foiRequestApplicationFeeForm);
+  console.log("initialApplicationFeeState", initialApplicationFeeState)
+  const [isMissingAppFeeData, setIsMissingAppFeeData] = React.useState(initialApplicationFeeState?.applicationfeeid ? false : true);
 
   const [personalRequestDetailErrors, setPersonalRequestDetailErrors] = React.useState(personalRequestDetailErrorsInit);
   //get the initial value of the required fields to enable/disable bottom button at the initial load of review request
@@ -1728,6 +1732,8 @@ const FOIRequest = React.memo(({ userDetail, openApplicantProfileModal }) => {
                         validLockRecordsState={validLockRecordsState}
                         isProactiveDisclosure={isProactiveDisclosure}
                         requestDetails={requestDetails}
+                        isOITeam={isOITeam}
+                        isMissingAppFeeData={isMissingAppFeeData}
                       />
                     </>
                   </ConditionalComponent>
@@ -1781,6 +1787,7 @@ const FOIRequest = React.memo(({ userDetail, openApplicantProfileModal }) => {
                 requestId={requestId}
                 setCFRUnsaved={setCFRUnsaved}
                 handleStateChange={handleStateChange}
+                setIsMissingAppFeeData={setIsMissingAppFeeData}
               />
             </div>
           )}

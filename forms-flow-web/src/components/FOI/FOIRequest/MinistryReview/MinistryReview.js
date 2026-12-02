@@ -350,6 +350,10 @@ const MinistryReview = React.memo(({ userDetail }) => {
   const [recordsUploading, setRecordsUploading] = React.useState(false);
   const [lockRecordsTab, setLockRecordsTab] = useState(false);
   const [CFRUnsaved, setCFRUnsaved] = React.useState(false);
+
+  const initialApplicationFeeState = useSelector((state) => state.foiRequests.foiRequestApplicationFeeForm);
+  const [isMissingAppFeeData, setIsMissingAppFeeData] = React.useState(initialApplicationFeeState?.applicationfeeid ? false : true);
+  
   const hideBottomText = [
     StateEnum.onhold.name.toLowerCase(),
     StateEnum.onholdother.name.toLowerCase(),
@@ -957,6 +961,7 @@ const MinistryReview = React.memo(({ userDetail }) => {
                   requestId={requestId}
                   setCFRUnsaved={setCFRUnsaved}
                   handleStateChange={handleStateChange}
+                  setIsMissingAppFeeData={setIsMissingAppFeeData}
                 />
               </div>
             )}

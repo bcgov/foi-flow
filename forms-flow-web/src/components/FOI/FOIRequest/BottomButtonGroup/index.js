@@ -77,6 +77,8 @@ const BottomButtonGroup = React.memo(
     validLockRecordsState,
     isProactiveDisclosure,
     requestDetails,
+    isOITeam,
+    isMissingAppFeeData,
   }) => {
     /**
      * Bottom Button Group of Review request Page
@@ -96,7 +98,6 @@ const BottomButtonGroup = React.memo(
 
     const [closingDate, setClosingDate] = useState(formatDate(new Date()));
     const [closingReasonId, setClosingReasonId] = useState();
-
 
     //get the assignedTo master data
     const assignedToList = useSelector(
@@ -430,6 +431,8 @@ const BottomButtonGroup = React.memo(
             handleModal={handleModal}
             state={StateEnum.open.name}
             saveRequestObject={saveRequestObject}
+            isOITeam={isOITeam}
+            isMissingAppFeeData={isMissingAppFeeData}
           />
         </ConditionalComponent>
         <ConditionalComponent condition={opensaveModal}>
@@ -442,6 +445,7 @@ const BottomButtonGroup = React.memo(
             handleClosingDateChange={handleClosingDateChange}
             handleClosingReasonChange={handleClosingReasonChange}
             attachmentsArray={attachmentsArray}
+            isOITeam={isOITeam}
             isProactiveDisclosure={isProactiveDisclosure}
           />
         </ConditionalComponent>

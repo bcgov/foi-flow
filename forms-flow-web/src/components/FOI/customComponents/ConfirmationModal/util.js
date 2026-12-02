@@ -42,13 +42,16 @@ import { isReadyForPublishing } from '../../FOIRequest/utils';
     return _selectedMinistry;
   }
 
-  export const getMessage = (_saveRequestObject, _state, _requestNumber, _currentState, _requestId, _cfrStatus,allowStateChange,isAnyAmountPaid, estimatedTotalFeesDue) => {
+  export const getMessage = (_saveRequestObject, _state, _requestNumber, _currentState, _requestId, _cfrStatus,allowStateChange,isAnyAmountPaid, estimatedTotalFeesDue, isMissingAppFeeData) => {
     if ((_currentState?.toLowerCase() === StateEnum.closed.name.toLowerCase() && _state.toLowerCase() !== StateEnum.closed.name.toLowerCase())) {
       _saveRequestObject.reopen = true;
       return {title: "Re-Open Request", body: <>Are you sure you want to re-open Request # {_requestNumber ? _requestNumber : `U-00${_requestId}`}? <br/> The request will be re-opened to the previous state: {_state} </>};
     }
     if ((_currentState?.toLowerCase() === StateEnum.onholdother.name.toLowerCase())){
       return {title: "Taking Request off hold", body: "Are you sure you want to take this request off hold? The legislated due date will be recalculated"};
+    }
+    if (_saveRequestObject.requestType === FOI_COMPONENT_CONSTANTS.REQUEST_TYPE_GENERAL && _state.toLowerCase() === StateEnum.open.name.toLowerCase() && isMissingAppFeeData) {
+      return {title: "Changing the state", body: "Unable to move the request to Open state until Application Fee details have been updated"};
     }
     switch(_state.toLowerCase()) {
       case StateEnum.intakeinprogress.name.toLowerCase():

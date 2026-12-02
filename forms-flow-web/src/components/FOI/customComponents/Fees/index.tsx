@@ -34,7 +34,8 @@ export const Fees = ({
     requestId,
     userDetail,
     setCFRUnsaved,
-    handleStateChange
+    handleStateChange,
+    setIsMissingAppFeeData,
   }: params) => {
 
     const dispatch = useDispatch();
@@ -54,6 +55,13 @@ export const Fees = ({
     }, [ministryId]);
 
     const initialCFRState: any = useSelector((state: any) => state.foiRequests.foiRequestCFRForm);
+    // const skipAppFeeValidation = 
+    //   requestState.toLowerCase() !== StateEnum.intakeinprogress.name.toLowerCase() &&
+    //   requestState.toLowerCase() !== StateEnum.appfeeowing.name.toLowerCase() &&
+    //   requestState.toLowerCase() !== StateEnum.peerreview.name.toLowerCase() &&
+    //   requestState.toLowerCase() !== StateEnum.redirect.name.toLowerCase() &&
+    //   requestState.toLowerCase() !== StateEnum.closed.name.toLowerCase();
+    // const skipAppFeeValidation = false;
 
     const blankCFRForm: CFRFormData = {
       cfrfeeid: null,
@@ -186,6 +194,7 @@ export const Fees = ({
       };
       setApplicationFeeFormData(formattedData);
       setInitialApplicationFeeFormData(formattedData);
+      setIsMissingAppFeeData(initialApplicationFeeState.applicationfeeid ? false : true);
     }, [initialApplicationFeeState]);
 
     // For receipt file upload
@@ -224,26 +233,25 @@ export const Fees = ({
     }
   
     const validateApplicationFeeFields = () => {
+      console.log("FINAL", applicationFeeFormData)
       if (!_.isEqual(initialApplicationFeeFormData?.applicationFeeStatus, applicationFeeFormData?.applicationFeeStatus) 
         || (applicationFeeFormData?.applicationFeeStatus == 'init' && _.isEqual(initialCFRFormData, CFRFormData))) {
-        if (applicationFeeFormData?.applicationFeeStatus == 'na-ige' || applicationFeeFormData?.applicationFeeStatus == 'appfeeowing') return true;
+        if (applicationFeeFormData?.applicationFeeStatus === 'na-ige' || applicationFeeFormData?.applicationFeeStatus === 'na-other' || applicationFeeFormData?.applicationFeeStatus === 'appfeeowing') return true;
         if (applicationFeeFormData?.applicationFeeStatus == 'paid' || applicationFeeFormData?.applicationFeeStatus == 'init') {
           if (applicationFeeFormData?.paymentSource != 'creditcardonline') {
             if (applicationFeeFormData?.paymentDate == null || applicationFeeFormData?.paymentDate == '') return false;
-            if (applicationFeeFormData?.amountPaid == 0) return false;
             if (applicationFeeFormData?.paymentSource == 'init') return false;
           }
         }
       }
       // Require amountPaid and paymentDate for online payments
       if (!applicationFeeFormData?.paymentId) {
-        if (!applicationFeeFormData?.amountPaid || 
-          applicationFeeFormData?.amountPaid == 0 || 
+        if (!Number.isFinite(applicationFeeFormData?.amountPaid) ||
           !applicationFeeFormData?.paymentDate || 
           applicationFeeFormData?.paymentDate == '') return false;
       }
       if (applicationFeeFormData?.paymentSource != 'init') {
-        if (!applicationFeeFormData?.amountPaid || applicationFeeFormData?.amountPaid == 0) return false;
+        if (!Number.isFinite(applicationFeeFormData?.amountPaid)) return false;
         if (applicationFeeFormData?.paymentDate == null || applicationFeeFormData?.paymentDate == '') return false;
       }
       if (!validateApplicationFeeAmountPaid()) {
@@ -591,8 +599,8 @@ export const Fees = ({
     const save = () => {
       if (selectedSubtab == FeesSubtabValues.APPLICATIONFEE) {
         //Show modal if ige or app fee owing status is selected
-        if (applicationFeeFormData?.applicationFeeStatus == 'na-ige') {
-          setStatusChangeModalMessage('Are you sure you want to set the Application Fee Status to N/A - IGE?');
+        if (applicationFeeFormData?.applicationFeeStatus === 'na-ige' || applicationFeeFormData?.applicationFeeStatus === 'na-other') {
+          setStatusChangeModalMessage('Are you sure you want to set the Application Fee Status to N/A?');
           setStatusChangeModalOpen(true);
         } else if (applicationFeeFormData?.applicationFeeStatus == 'appfeeowing' && (requestState === StateEnum.unopened.name || requestState === StateEnum.intakeinprogress.name)) {
           setStatusChangeModalMessage(`Are you sure you want to update the Application Fee Status to App Fee Owing? 

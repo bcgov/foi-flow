@@ -13,12 +13,13 @@ import Input from '@material-ui/core/Input';
 import FormControlLabel from "@mui/material/FormControlLabel";
 import Checkbox from "@mui/material/Checkbox";
 import { useSelector } from "react-redux";
+import FOI_COMPONENT_CONSTANTS from '../../../../constants/FOI/foiComponentConstants';
 
 import './confirmationmodal.scss';
 import { StateEnum, StateTransitionCategories } from '../../../../constants/FOI/statusEnum';
 import FileUpload from '../FileUpload'
 import MinistryApprovalModal from './MinistryApprovalModal';
-import { formatDate, formatDateInPst, calculateDaysRemaining, ConditionalComponent, isMinistryLogin, isOITeam } from "../../../../helper/FOI/helper";
+import { formatDate, formatDateInPst, calculateDaysRemaining, ConditionalComponent, isMinistryLogin } from "../../../../helper/FOI/helper";
 import { MimeTypeList, MaxFileSizeInMB, MaxNumberOfFiles } from "../../../../constants/FOI/enum";
 import { getMessage, getAssignedTo, getMinistryGroup, getSelectedMinistry, getSelectedMinistryAssignedTo, getProcessingTeams, getUpdatedAssignedTo, getMessageForOITeam } from './util';
 import { isReadyForPublishing } from '../../FOIRequest/utils';
@@ -57,19 +58,16 @@ const useStyles = makeStyles((theme) => ({
 }));
 
 export default function ConfirmationModal({requestId, openModal, handleModal, state, saveRequestObject,
-  handleClosingDateChange, handleClosingReasonChange, attachmentsArray, handleApprovalInputs, ministryApprovalState, isProactiveDisclosure}) {
+  handleClosingDateChange, handleClosingReasonChange, attachmentsArray, handleApprovalInputs, ministryApprovalState, isProactiveDisclosure, isOITeam, isMissingAppFeeData}) {
     const classes = useStyles();
-    const processingTeamList = useSelector(reduxstate=> reduxstate.foiRequests.foiProcessingTeamList);
-    const selectedMinistries = saveRequestObject?.selectedMinistries?.map(ministry => ministry.code);
-    const updatedProcessingTeamList = getProcessingTeams(processingTeamList, selectedMinistries);
     const assignedTo= getAssignedTo(saveRequestObject);
-    const updatedAssignedTo = getUpdatedAssignedTo(assignedTo, updatedProcessingTeamList, state, saveRequestObject?.requestType, saveRequestObject?.isiaorestricted)
     const ministryGroup = getMinistryGroup(saveRequestObject);
     const selectedMinistry = getSelectedMinistry(saveRequestObject, ministryGroup);
     const selectedMinistryAssignedTo = getSelectedMinistryAssignedTo(saveRequestObject, selectedMinistry);
     const requestNumber = saveRequestObject?.idNumber;
     const axisRequestId = saveRequestObject?.axisRequestId;
     const currentState = saveRequestObject?.currentState;
+    const requestType = saveRequestObject?.requestType;
     const daysRemainingLDD = calculateDaysRemaining(saveRequestObject?.dueDate);
     const multipleFiles = state.toLowerCase() === StateEnum.onhold.name.toLowerCase()?true:false;
     const reOpenRequest = currentState?.toLowerCase() === StateEnum.closed.name.toLowerCase();
@@ -85,7 +83,7 @@ export default function ConfirmationModal({requestId, openModal, handleModal, st
       (reduxState) => reduxState.foiRequests.foiPDFStitchStatusForResponsePackage,
     );
     
-    
+    console.log("MISSING", isMissingAppFeeData)
     const openInfo = useSelector((reduxState) => reduxState.foiRequests.foiOpenInfoRequest);
     const additionalFiles = useSelector((reduxState) => reduxState.foiRequests.foiOpenInfoAdditionalFiles);
     const cfrStatus = useSelector((reduxState) => reduxState.foiRequests.foiRequestCFRForm.status);
@@ -123,6 +121,7 @@ export default function ConfirmationModal({requestId, openModal, handleModal, st
     const enableSaveBtn = () => {
       setDisableSaveBtn(false);
     }
+    console.log("STATE", state.toLowerCase())
 
     const isBtnDisabled = () => {
       if (isOITeam && !isProactiveDisclosure) {        
@@ -131,6 +130,9 @@ export default function ConfirmationModal({requestId, openModal, handleModal, st
         } else {
           return false;
         }
+      }
+      if (requestType === FOI_COMPONENT_CONSTANTS.REQUEST_TYPE_GENERAL && state === StateEnum.open.name && isMissingAppFeeData) {
+        return true;
       }
       if (isProactiveDisclosure) {
         if (state === "Ready to Publish") {
@@ -204,7 +206,7 @@ export default function ConfirmationModal({requestId, openModal, handleModal, st
 
     let message = userGroups.includes("OI Team") ? 
       getMessageForOITeam(state, openInfo, additionalFiles, axisRequestId, isProactiveDisclosure, foiPDFStitchStatusForResponsePackage)
-      : getMessage(saveRequestObject, state, axisRequestId, currentState, requestId, cfrStatus,allowStateChange,isAnyAmountPaid, estimatedTotalDue);
+      : getMessage(saveRequestObject, state, axisRequestId, currentState, requestId, cfrStatus,allowStateChange,isAnyAmountPaid, estimatedTotalDue, isMissingAppFeeData);
     const attchmentFileNameList = attachmentsArray?.map(_file => _file.filename);
 
     const getDaysRemaining = () => {
@@ -330,7 +332,7 @@ export default function ConfirmationModal({requestId, openModal, handleModal, st
           <DialogActions>
             <button className={`btn-bottom btn-save ${isBtnDisabled() ? classes.btndisabled : classes.btnenabled }`} disabled={disableSaveBtn || isBtnDisabled()} onClick={handleSave}>
             {(currentState?.toLowerCase() !== StateEnum.closed.name.toLowerCase() || isOITeam) 
-              ? (saveRequestObject?.isconsultflag && currentState?.toLowerCase() === StateEnum.open.name.toLowerCase()? "Continue" : "Save Change")
+              ? (saveRequestObject?.isconsultflag && currentState?.toLowerCase() === StateEnum.open.name.toLowerCase() ? "Continue" : "Save Change")
               : "Re-Open Request"
             }
             </button>

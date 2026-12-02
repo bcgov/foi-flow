@@ -37,6 +37,8 @@ class applicationfeeformevent:
             appfeestatus = 'Paid'
         elif 'applicationfeestatus' in data and data['applicationfeestatus'].lower()   == 'appfeeowing':
             appfeestatus = 'App Fee Owing'
+        elif 'applicationfeestatus' in data and data['applicationfeestatus'].lower() == 'na-other':
+            appfeestatus = 'N/A - Other'
         commentmessage = '{} has updated Application Fee Status to {}'.format(username, appfeestatus)
         if ministryrequestid is not None:
             comment = {"comment": commentmessage, "commenttypeid": 2, "ministryrequestid": ministryrequestid}
@@ -81,5 +83,7 @@ class applicationfeeformevent:
             return 'Application Fee Status updated to Paid'
         elif status.lower() == 'appfeeowing':
             return 'Application Fee Status updated to App Fee Owing'
+        elif status.lower() == 'na-other':
+            return 'Application Fee Status updated to N/A - Other'
         else:
             return 'Application Fee Status updated to '+ status

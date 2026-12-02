@@ -50,6 +50,7 @@ export type params = {
   };
   setCFRUnsaved: Function;
   handleStateChange: Function;
+  setIsMissingAppFeeData: Function;
 }
 
 export type modalParams = {

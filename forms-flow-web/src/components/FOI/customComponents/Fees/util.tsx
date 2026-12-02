@@ -88,4 +88,9 @@ export const ApplicationFeeStatuses = [
     label: 'N/A - IGE',
     disabled: false,
   },
+  {
+    value: "na-other",
+    label: "N/A - Other",
+    disabled: false,
+  },
 ];

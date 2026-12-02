@@ -85,15 +85,13 @@ export const ApplicationFeeTab = ({
     )
 
     const amountPaidFieldDisabled = () => {
-      return formData?.applicationFeeStatus == 'na-ige' ? true : false
+      return formData?.applicationFeeStatus == 'na-ige' || formData?.applicationFeeStatus == 'na-other' ? true : false;
     }
 
     const amountPaidFieldError = () => {
       if (formData?.paymentSource != 'creditcardonline' && formData?.paymentSource != 'init') {
-        if (formData?.amountPaid % 10 != 0 || formData?.amountPaid == 0) return true;
+        if (formData?.amountPaid % 10 != 0) return true;
       }
-      if (formData?.paymentId && formData?.amountPaid == 0) return true;
-      if ((formData?.paymentSource != 'init') && formData?.amountPaid == 0) return true;
       if (formData?.amountPaid % 10 != 0 && formData?.amountPaid > 0) return true;
     }
     const amountPaidField = (
@@ -128,7 +126,7 @@ export const ApplicationFeeTab = ({
     )
 
     const paymentSourceFieldDisabled = () => {
-      if (formData?.applicationFeeStatus == 'na-ige') return true
+      if (formData?.applicationFeeStatus == 'na-ige' || formData?.applicationFeeStatus == 'na-other') return true
       return false;
     }
 
@@ -185,14 +183,14 @@ export const ApplicationFeeTab = ({
           variant="outlined"
           required
           fullWidth
-          disabled={formData?.applicationFeeStatus == 'na-ige' ? true : false}
+          disabled={formData?.applicationFeeStatus == 'na-ige' || formData?.applicationFeeStatus == 'na-other' ? true : false}
           error={paymentDateFieldError()}
         />
       </div>
     )
 
     const orderIdFieldDisabled = () => {
-      if (formData?.applicationFeeStatus == 'na-ige') return true;
+      if (formData?.applicationFeeStatus == 'na-ige' || formData?.applicationFeeStatus == 'na-other') return true;
       if (formData?.paymentSource == paymentMethods.filter((option) => option.value === 'creditcardonline')[0].value) {
         return false;
       } else {
@@ -220,7 +218,7 @@ export const ApplicationFeeTab = ({
     )
 
     const transactionNumberFieldDisabled = () => {
-      if (formData?.applicationFeeStatus == 'na-ige') return true;
+      if (formData?.applicationFeeStatus == 'na-ige' || formData?.applicationFeeStatus == 'na-other') return true;
       if (formData?.paymentSource == paymentMethods.filter((option) => option.value === 'creditcardonline')[0].value) {
         return false;
       } else {
@@ -248,7 +246,7 @@ export const ApplicationFeeTab = ({
     )
 
     const receiptUploadFieldDisabled = () => {
-      if (formData?.applicationFeeStatus == 'na-ige') return true;
+      if (formData?.applicationFeeStatus == 'na-ige' || formData?.applicationFeeStatus == 'na-other') return true;
       return false;
     }
     let attachment: any = [];
@@ -377,7 +375,7 @@ export const ApplicationFeeTab = ({
 
     const disableRefundFields = () => {
       let isDisabled = formData?.amountPaid == 0 || formData?.amountPaid == null || formData?.amountPaid == '' || formData?.amountPaid % 10 != 0
-      if (formData?.applicationFeeStatus == 'na-ige') {
+      if (formData?.applicationFeeStatus == 'na-ige' || formData?.applicationFeeStatus == 'na-other') {
         isDisabled = false
       }
       return isDisabled;
