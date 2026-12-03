@@ -767,7 +767,6 @@ const FOIRequest = React.memo(({ userDetail, openApplicantProfileModal }) => {
   const [headerValue, setHeader] = useState("");
   
   const initialApplicationFeeState = useSelector((state) => state.foiRequests.foiRequestApplicationFeeForm);
-  console.log("initialApplicationFeeState", initialApplicationFeeState)
   const [isMissingAppFeeData, setIsMissingAppFeeData] = React.useState(initialApplicationFeeState?.applicationfeeid ? false : true);
 
   const [personalRequestDetailErrors, setPersonalRequestDetailErrors] = React.useState(personalRequestDetailErrorsInit);

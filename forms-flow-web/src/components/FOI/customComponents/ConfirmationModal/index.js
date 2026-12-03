@@ -83,7 +83,6 @@ export default function ConfirmationModal({requestId, openModal, handleModal, st
       (reduxState) => reduxState.foiRequests.foiPDFStitchStatusForResponsePackage,
     );
     
-    console.log("MISSING", isMissingAppFeeData)
     const openInfo = useSelector((reduxState) => reduxState.foiRequests.foiOpenInfoRequest);
     const additionalFiles = useSelector((reduxState) => reduxState.foiRequests.foiOpenInfoAdditionalFiles);
     const cfrStatus = useSelector((reduxState) => reduxState.foiRequests.foiRequestCFRForm.status);
@@ -121,7 +120,6 @@ export default function ConfirmationModal({requestId, openModal, handleModal, st
     const enableSaveBtn = () => {
       setDisableSaveBtn(false);
     }
-    console.log("STATE", state.toLowerCase())
 
     const isBtnDisabled = () => {
       if (isOITeam && !isProactiveDisclosure) {        

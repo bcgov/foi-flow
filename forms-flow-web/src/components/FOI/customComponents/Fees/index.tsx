@@ -55,13 +55,6 @@ export const Fees = ({
     }, [ministryId]);
 
     const initialCFRState: any = useSelector((state: any) => state.foiRequests.foiRequestCFRForm);
-    // const skipAppFeeValidation = 
-    //   requestState.toLowerCase() !== StateEnum.intakeinprogress.name.toLowerCase() &&
-    //   requestState.toLowerCase() !== StateEnum.appfeeowing.name.toLowerCase() &&
-    //   requestState.toLowerCase() !== StateEnum.peerreview.name.toLowerCase() &&
-    //   requestState.toLowerCase() !== StateEnum.redirect.name.toLowerCase() &&
-    //   requestState.toLowerCase() !== StateEnum.closed.name.toLowerCase();
-    // const skipAppFeeValidation = false;
 
     const blankCFRForm: CFRFormData = {
       cfrfeeid: null,
@@ -233,7 +226,6 @@ export const Fees = ({
     }
   
     const validateApplicationFeeFields = () => {
-      console.log("FINAL", applicationFeeFormData)
       if (!_.isEqual(initialApplicationFeeFormData?.applicationFeeStatus, applicationFeeFormData?.applicationFeeStatus) 
         || (applicationFeeFormData?.applicationFeeStatus == 'init' && _.isEqual(initialCFRFormData, CFRFormData))) {
         if (applicationFeeFormData?.applicationFeeStatus === 'na-ige' || applicationFeeFormData?.applicationFeeStatus === 'na-other' || applicationFeeFormData?.applicationFeeStatus === 'appfeeowing') return true;
