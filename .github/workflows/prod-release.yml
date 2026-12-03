@@ -17,9 +17,26 @@ jobs:
 
   release:
     name: Promote Release To Production
+    if: github.ref == 'refs/heads/main'
+    permissions: {}
     runs-on: ubuntu-latest
 
     steps:
+      - name: Validate release inputs
+        shell: bash
+        env:
+          RELEASE_LABEL: ${{ inputs.release_label }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_LABEL" =~ ^[A-Za-z0-9]([A-Za-z0-9_.-]{0,61}[A-Za-z0-9])?$ ]]; then
+            echo "::error::Invalid release label."
+            exit 1
+          fi
+          if [[ ! "$RELEASE_VERSION" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+            echo "::error::Invalid container image tag."
+            exit 1
+          fi
 
       - name: Install yq
         run: |
@@ -38,7 +55,7 @@ jobs:
           chmod 600 ~/.ssh/id_rsa
           ssh-keyscan -t rsa github.com >> ~/.ssh/known_hosts
 
-      # Checkout Gitops repo 
+      # Checkout Gitops repo
       - name: Checkout Gitops
         shell: bash
         run: |
@@ -51,29 +68,30 @@ jobs:
         env:
           RELEASE_LABEL: ${{ inputs.release_label }}
           VALUES_FILE: "foi-flow/values-test.yaml"
+        shell: bash
         run: |
+          set -euo pipefail
 
-          services=$(yq -o=json '
-            pick(["deployments","cronJobs"])
-            | to_entries
-            | map(
-                .key as $kind
-                | .value
-                | to_entries
-                | map(
-                    select(.value.labels."release-label" == env(RELEASE_LABEL))
-                    | {
-                        "kind": $kind,
-                        "name": .key,
-                        "imagestream": (.value.image.repository | split("/") | .[-1]),
-                        "tag": .value.image.tag,
-                        "backup-required": (.value.labels."db-backup-required" == "true"),
-                        "migration-required": (.value.labels."migration-required" == "true")
-                      }
-                  )
-              )
-            | flatten
-          ' "$VALUES_FILE")
+          # Keep jq variables literal; Bash must not expand them.
+          FILTER=$(cat <<'JQ'
+          [
+            ["deployments", "cronJobs"][] as $kind
+            | (.[$kind] // {})
+            | to_entries[]
+            | select(.value.labels."release-label" == $release_label)
+            | {
+                "kind": $kind,
+                "name": .key,
+                "imagestream": (.value.image.repository | split("/") | .[-1]),
+                "tag": .value.image.tag,
+                "backup-required": ((.value.labels."db-backup-required" | tostring) == "true"),
+                "migration-required": ((.value.labels."migration-required" | tostring) == "true")
+              }
+          ]
+          JQ
+          )
+          services=$(yq -o=json '.' "$VALUES_FILE" |
+            jq -ce --arg release_label "$RELEASE_LABEL" "$FILTER")
 
 
           if [ "$(echo "$services" | jq length)" -eq 0 ]; then
@@ -103,32 +121,35 @@ jobs:
 
      # Install OC CLI
       - name: Install OC CLI
-        uses: redhat-actions/oc-installer@35b60c3f9757ae4301521556e1b75ff6f59f8d7c
+        uses: redhat-actions/openshift-tools-installer@bf1d8fd8fa963cff1d33688473e51f948748991e
         with:
-          oc_version: '4.6'
+          oc: '4.18'
 
       # Login and verify every service from the deployment matrix.
       - name: Login to OpenShift
+        env:
+          OPENSHIFT4_LOGIN_REGISTRY: ${{ secrets.OPENSHIFT4_LOGIN_REGISTRY }}
+          OPENSHIFT4_SA_TOKEN: ${{ secrets.OPENSHIFT4_SA_TOKEN }}
         run: |
           oc login \
-            --server="${{ secrets.OPENSHIFT4_LOGIN_REGISTRY }}" \
-            --token="${{ secrets.OPENSHIFT4_SA_TOKEN }}"
+            --server="$OPENSHIFT4_LOGIN_REGISTRY" \
+            --token="$OPENSHIFT4_SA_TOKEN"
 
       # Perform DB backup if release touches api
       - name: Perform DB backup if release touches api
-        env: 
+        env:
           SERVICES: ${{ steps.services.outputs.services }}
           NAMESPACE: d7abee-prod
           BACKUP_DEPLOYMENT: foi-bkup
         run: |
-          
+
           # Check if any service in the JSON array has db_backup_required set to true
-          BACKUP_NEEDED=$(echo "$SERVICES" | jq -r 'any(.[]; .["backup-required"] == true)')
+          BACKUP_NEEDED=$(echo "$SERVICES" | jq -r 'any(.[]; .["backup-required"] == true or .["migration-required"] == true)')
 
           if [ "$BACKUP_NEEDED" = "true" ]; then
             echo "DB backup is required for this release."
             # 1. Target the correct namespace
-            oc project ${NAMESPACE}
+            oc project "${NAMESPACE}"
 
             echo "Locating running pod for deployment ${BACKUP_DEPLOYMENT}"
 
@@ -155,7 +176,7 @@ jobs:
             echo "No DB backup is required for this release."
           fi
 
-          
+
       # retal all the service imagestreams to resease version
 
       - name: Retag images in Imagestream
@@ -230,17 +251,18 @@ jobs:
             git pull --rebase origin main
           done
 
-     
+
       - name: Trigger Migration Job for Request Management API and Wait
         if: steps.services.outputs.migration_required == 'true'
         shell: bash
+        env:
+          EXPECTED_TAG: ${{ inputs.release_version }}
         run: |
           set -euo pipefail
 
           NAMESPACE="d7abee-prod"
           CRONJOB="request-management-api-migrations"
-          JOB_NAME="migration-prod-${{ github.run_id }}-${{ github.run_attempt }}"
-          EXPECTED_TAG="${{ inputs.release_version }}"
+          JOB_NAME="migration-prod-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
           oc project "${NAMESPACE}"
 
@@ -290,6 +312,7 @@ jobs:
         env:
           RELEASE_VERSION: ${{ inputs.release_version }}
           RELEASE_LABEL: ${{ inputs.release_label }}
+          MIGRATION_REQUIRED: ${{ steps.services.outputs.migration_required }}
           VALUES_FILE: "foi-flow/values-prod.yaml"
           SERVICES: ${{ steps.services.outputs.services }}
         shell: bash
@@ -300,8 +323,9 @@ jobs:
           jq -c '.[]' |
           while IFS= read -r service; do
 
-            export KIND=$(echo "$service" | jq -r '.kind')
-            export NAME=$(echo "$service" | jq -r '.name')
+            KIND=$(echo "$service" | jq -r '.kind')
+            NAME=$(echo "$service" | jq -r '.name')
+            export KIND NAME
 
             echo "Promoting ${KIND}/${NAME} to ${RELEASE_VERSION}"
 
@@ -312,7 +336,7 @@ jobs:
           done
 
           # Reset the production migration flag only after successful migration
-          if [[ "${{ steps.services.outputs.migration_required }}" == "true" ]]; then
+          if [[ "$MIGRATION_REQUIRED" == "true" ]]; then
             yq e \
               '.deployments."request-management-api".labels."migration-required" = "false"' \
               -i "$VALUES_FILE"
