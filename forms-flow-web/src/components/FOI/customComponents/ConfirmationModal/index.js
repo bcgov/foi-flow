@@ -202,7 +202,7 @@ export default function ConfirmationModal({requestId, openModal, handleModal, st
       handleModal(true, fileInfoList, files);
     }
 
-    let message = userGroups.includes("OI Team") ? 
+    let message = userGroups?.includes("OI Team") ? 
       getMessageForOITeam(state, openInfo, additionalFiles, axisRequestId, isProactiveDisclosure, foiPDFStitchStatusForResponsePackage)
       : getMessage(saveRequestObject, state, axisRequestId, currentState, requestId, cfrStatus,allowStateChange,isAnyAmountPaid, estimatedTotalDue, isMissingAppFeeData);
     const attchmentFileNameList = attachmentsArray?.map(_file => _file.filename);
