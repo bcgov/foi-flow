@@ -25,26 +25,155 @@ jobs:
   # - services affected by this PR
   # - release label (main only)
   prepare-deployment:
+      if: github.event.pull_request.merged == true
+      permissions:
+        contents: read
+        pull-requests: read
+      runs-on: ubuntu-latest
+      env:
+      
+      outputs:
+        environment: ${{ steps.generate.outputs.environment }}
+        matrix: ${{ steps.generate.outputs.matrix }}
+        release_label: ${{ steps.generate.outputs.release_label }}
+        migrations_changed: ${{ steps.generate.outputs.migrations_changed }}
+        has_services: ${{ steps.generate.outputs.has_services }}
+      steps:
+        - name: Checkout
+          uses: actions/checkout@v6
+  
+        - name: Install yq
+          run: |
+            sudo wget -qO /usr/local/bin/yq \
+              https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+            sudo chmod +x /usr/local/bin/yq
+  
+        - name: Generate Deployment Configuration
+          id: generate
+          shell: bash
+          env:
+            PR_BODY: ${{ github.event.pull_request.body }}
+            GH_TOKEN: ${{ github.token }}
+            BASE_REF: ${{ github.event.pull_request.base.ref }}
+          run: |
+            # Map Git branch to deployment environment.
+            # dev branch deploys automatically to dev.
+            # main branch deploys to test.
+            if [[ "$BASE_REF" == "dev" ]]; then
+              TARGET_ENVIRONMENT="dev"
+            else
+              TARGET_ENVIRONMENT="test"
+            fi
+  
+            RELEASE_LABEL=""
+            if [[ "$TARGET_ENVIRONMENT" == "test" ]]; then
+              mapfile -t labels < <(
+                printf '%s' "$PR_BODY" \
+                  | tr -d '\r' \
+                  | sed -n 's/^Release Label:[[:space:]]*//p'
+              )
 
-    if: github.event.pull_request.merged == true
+              if [[ "${#labels[@]}" -ne 1 ]]; then
+                echo "::error::Exactly one release label is required for main deployments."
+                exit 1
+              fi
 
-    permissions:
-      contents: read
-      pull-requests: read
+              RELEASE_LABEL=$(printf '%s' "${labels[0]}" | sed 's/[[:space:]]*$//')
 
+              if [[ ! "$RELEASE_LABEL" =~ ^[A-Za-z0-9]([A-Za-z0-9_.-]{0,61}[A-Za-z0-9])?$ ]]; then
+                echo "::error::Invalid release label (expected a nonempty Kubernetes label value)."
+                exit 1
+              fi
+            fi
+  
+            echo "release_label=${RELEASE_LABEL}" >> "$GITHUB_OUTPUT"
+  
+            CHANGED_FILES=$(gh api \
+              "repos/${GITHUB_REPOSITORY}/pulls/${IMAGE_TAG}/files" \
+              --paginate \
+              --jq '.[].filename')
+
+            # Detect migrations using the same merged PR file list.
+            MIGRATIONS_CHANGED=false
+            if grep -q '^request-management-api/migrations/' <<< "$CHANGED_FILES"; then
+              MIGRATIONS_CHANGED=true
+            fi
+
+            # Build deployment matrix from service catalog.
+            # Only services with changed files will be deployed.
+            MATRIX='{"include":['
+            FIRST=true
+            RUN_MIGRATIONS=false
+  
+            COUNT=$(yq '.services | length' .github/configuration/service-catalog.yaml)
+  
+            for ((i=0;i<COUNT;i++))
+            do
+              NAME=$(yq ".services[$i].name" .github/configuration/service-catalog.yaml)
+              PATH_VALUE=$(yq ".services[$i].path" .github/configuration/service-catalog.yaml)
+              IMAGE=$(yq ".services[$i].image" .github/configuration/service-catalog.yaml)
+              KIND=$(yq ".services[$i].kind // \"deployment\"" .github/configuration/service-catalog.yaml)
+              LARGEFILES=$(yq ".services[$i].largefiles // false" .github/configuration/service-catalog.yaml)
+  
+              if echo "$CHANGED_FILES" | grep -q "^${PATH_VALUE}/"; then
+                if [[ "$NAME" == "request-management-api" ]]; then
+                  RUN_MIGRATIONS=true
+                fi
+  
+                if [[ "$FIRST" == false ]]; then
+                  MATRIX="${MATRIX},"
+                fi
+  
+                MATRIX="${MATRIX}{\"name\":\"${NAME}\",\"path\":\"${PATH_VALUE}\",\"image\":\"${IMAGE}\",\"kind\":\"${KIND}\"}"
+                FIRST=false
+
+                # Companion largefiles deployment.
+                if [[ "$LARGEFILES" == "true" ]]; then
+                  MATRIX="${MATRIX},"
+                  MATRIX="${MATRIX}{\"name\":\"${NAME}-largefiles\",\"path\":\"${PATH_VALUE}\",\"image\":\"${IMAGE}\",\"kind\":\"${KIND}\"}"
+                fi
+              fi
+            done
+
+            MATRIX="${MATRIX}]}"
+
+            MATRIX=$(jq -c . <<< "$MATRIX")
+            HAS_SERVICES=$(jq -r '.include | length > 0' <<< "$MATRIX")
+            if [[ "$MIGRATIONS_CHANGED" == "true" ]] &&
+              ! jq -e 'any(.include[]; .name == "request-management-api")' <<< "$MATRIX" > /dev/null; then
+              echo "::error::Migration changes detected without a request-management-api deployment."
+              exit 1
+            fi
+            {
+              echo "environment=${TARGET_ENVIRONMENT}"
+              echo "matrix=${MATRIX}"
+              echo "migrations_changed=${MIGRATIONS_CHANGED}"
+              echo "has_services=${HAS_SERVICES}"
+            } >> "$GITHUB_OUTPUT"
+
+  # ---------------------------------------------------------------------------
+  # Runs database migrations when the merged PR changes migration files.
+  # ---------------------------------------------------------------------------
+  run-api-migrations:
+    name: Run API Migrations
+    needs: prepare-deployment
+    if: needs.prepare-deployment.outputs.migrations_changed == 'true'
     runs-on: ubuntu-latest
 
-    outputs:
-      environment: ${{ steps.generate.outputs.environment }}
-      matrix: ${{ steps.generate.outputs.matrix }}
-      release_label: ${{ steps.generate.outputs.release_label }}
-
+    permissions: {}
+    env:
+      TARGET_ENVIRONMENT: ${{ needs.prepare-deployment.outputs.environment }}
 
     steps:
-
-      - name: Checkout
-        uses: actions/checkout@v6
-
+      - name: Setup SSH
+        shell: bash
+        env:
+          MANIFEST_REPO_DEPLOY_KEY: ${{ secrets.MANIFEST_REPO_DEPLOY_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "${MANIFEST_REPO_DEPLOY_KEY}" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -t rsa github.com >> ~/.ssh/known_hosts
 
       - name: Install yq
         run: |
@@ -52,101 +181,100 @@ jobs:
             https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
           sudo chmod +x /usr/local/bin/yq
 
-
-      - name: Generate Deployment Configuration
-        id: generate
+      - name: Update CronJob in GitOps Manifests
         shell: bash
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-          GH_TOKEN: ${{ github.token }} 
-
         run: |
+          git clone git@github.com:bcgov-c/tenant-gitops-d7abee.git
+          cd tenant-gitops-d7abee
 
-          # Map Git branch to deployment environment.
-          # dev branch deploys automatically to dev.
-          # main branch deploys to test.
-          if [[ "${{ github.event.pull_request.base.ref }}" == "dev" ]]; then
-            TARGET_ENVIRONMENT="dev"
-          else
-            TARGET_ENVIRONMENT="test"
+          VALUES_FILE="foi-flow/values-${TARGET_ENVIRONMENT}.yaml"
+          CRONJOB_NAME="request-management-api-migrations"
+
+          echo "Updating CronJob ${CRONJOB_NAME} with tag ${IMAGE_TAG}"
+
+          # Update the CronJob container image tag in the GitOps values file
+          yq e \
+            '.cronJobs."request-management-api-migrations".image.tag = strenv(IMAGE_TAG)' \
+            -i "$VALUES_FILE"
+
+          git config user.email "adam.kroon@gov.bc.ca"
+          git config user.name "adamkroonbcgov"
+
+          git add "$VALUES_FILE"
+          if git diff --cached --quiet; then
+            echo "CronJob image tag is already configured."
+            exit 0
           fi
+          git commit -m "Update ${CRONJOB_NAME} to tag ${IMAGE_TAG} [skip ci]"
 
+          RETRY_DELAYS=(15 30 60 120 240)
+          for attempt in $(seq 1 5); do
+            if git push origin main; then
+              exit 0
+            fi
+            sleep "${RETRY_DELAYS[$((attempt-1))]}"
+            git pull --rebase origin main || exit 1
+          done
+          echo "::error::Failed to push migration CronJob update."
+          exit 1
 
-          # Release label is required only for main -> test deployments.
-          RELEASE_LABEL=""
+      - name: Install OC CLI
+        uses: redhat-actions/openshift-tools-installer@bf1d8fd8fa963cff1d33688473e51f948748991e
+        with:
+          oc: '4.18'
 
-          if [[ "$TARGET_ENVIRONMENT" == "test" ]]; then
+      - name: Login to OpenShift
+        env:
+          OPENSHIFT4_LOGIN_REGISTRY: ${{ secrets.OPENSHIFT4_LOGIN_REGISTRY }}
+          OPENSHIFT4_SA_TOKEN: ${{ secrets.OPENSHIFT4_SA_TOKEN }}
+        run: |
+          oc login \
+            --server="$OPENSHIFT4_LOGIN_REGISTRY" \
+            --token="$OPENSHIFT4_SA_TOKEN"
 
-            RELEASE_LABEL=$(grep '^Release Label:' <<< "$PR_BODY" \
-              | cut -d':' -f2- \
-              | xargs)
+      - name: Trigger Migration Job and Wait
+        shell: bash
+        run: |
+          NAMESPACE="d7abee-${TARGET_ENVIRONMENT}"
+          CRONJOB="request-management-api-migrations"
+          JOB_NAME="migration-pr-${IMAGE_TAG}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          EXPECTED_TAG="$IMAGE_TAG"
 
-            if [[ -z "$RELEASE_LABEL" ]]; then
-              echo "::error::Release label is required for main deployments."
+          oc project "${NAMESPACE}"
+
+          echo "Waiting for ArgoCD to sync the CronJob image tag in OpenShift..."
+          for i in {1..30}; do
+            CURRENT_IMAGE=$(oc get cronjob "${CRONJOB}" \
+              -o jsonpath='{.spec.jobTemplate.spec.template.spec.containers[0].image}' 2>/dev/null || true)
+            CURRENT_TAG="${CURRENT_IMAGE##*:}"
+
+            if [[ "${CURRENT_TAG}" == "${EXPECTED_TAG}" ]]; then
+              echo "CronJob manifest updated to tag ${EXPECTED_TAG}."
+              break
+            fi
+
+            if [[ "$i" -eq 30 ]]; then
+              echo "::error::Timed out waiting for CronJob ${CRONJOB} to reflect image tag ${EXPECTED_TAG}."
               exit 1
             fi
-
-          fi
-
-
-          echo "release_label=${RELEASE_LABEL}" >> "$GITHUB_OUTPUT"
-
-
-          # Get files changed in the merged PR.
-          # Used to determine which services need deployment.
-          CHANGED_FILES=$(gh api \
-            repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files \
-            --paginate \
-            --jq '.[].filename')
-
-
-          # Build deployment matrix from service catalog.
-          # Only services with changed files will be deployed.
-          MATRIX='{"include":['
-          FIRST=true
-
-          COUNT=$(yq '.services | length' .github/configuration/service-catalog.yaml)
-
-
-          for ((i=0;i<COUNT;i++))
-          do
-
-            NAME=$(yq ".services[$i].name" .github/configuration/service-catalog.yaml)
-            PATH_VALUE=$(yq ".services[$i].path" .github/configuration/service-catalog.yaml)
-            IMAGE=$(yq ".services[$i].image" .github/configuration/service-catalog.yaml)
-            KIND=$(yq ".services[$i].kind // \"deployment\"" .github/configuration/service-catalog.yaml)
-
-            # Some services also deploy a companion "-largefiles" deployment
-            # using the same container image.
-            LARGEFILES=$(yq ".services[$i].largefiles // false" \
-              .github/configuration/service-catalog.yaml)
-
-
-            if echo "$CHANGED_FILES" | grep -q "^${PATH_VALUE}/"; then
-
-              if [[ "$FIRST" == false ]]; then
-                MATRIX="${MATRIX},"
-              fi
-
-              # Primary deployment.
-              MATRIX="${MATRIX}{\"name\":\"${NAME}\",\"path\":\"${PATH_VALUE}\",\"image\":\"${IMAGE}\",\"kind\":\"${KIND}\"}"
-              FIRST=false
-
-              # Companion largefiles deployment.
-              if [[ "$LARGEFILES" == "true" ]]; then
-                MATRIX="${MATRIX},"
-                MATRIX="${MATRIX}{\"name\":\"${NAME}-largefiles\",\"path\":\"${PATH_VALUE}\",\"image\":\"${IMAGE}\",\"kind\":\"${KIND}\"}"
-              fi
-
-            fi
-
+            sleep 10
           done
 
-          MATRIX="${MATRIX}]}"
+          echo "Spawning ad-hoc Job ${JOB_NAME} from CronJob ${CRONJOB}..."
+          oc create job --from="cronjob/${CRONJOB}" "${JOB_NAME}"
 
+          echo "Waiting for job/${JOB_NAME} to complete..."
+          # Wait up to 10 minutes (600s) for job completion
+          if ! oc wait --for=condition=complete "job/${JOB_NAME}" --timeout=600s; then
+            echo "::error::Migration job ${JOB_NAME} failed or timed out!"
+            echo "--- Pod Logs ---"
+            oc logs "job/${JOB_NAME}" --all-containers=true || true
+            echo "--- Job Description ---"
+            oc describe "job/${JOB_NAME}"
+            exit 1
+          fi
 
-          echo "environment=${TARGET_ENVIRONMENT}" >> "$GITHUB_OUTPUT"
-          echo "matrix=$(echo "$MATRIX" | jq -c .)" >> "$GITHUB_OUTPUT"
+          echo "✅ Migration job/${JOB_NAME} completed successfully."
 
 
 
@@ -158,12 +286,20 @@ jobs:
 
     permissions:
       contents: read
-      
-    needs: prepare-deployment
+
+    needs:
+      - prepare-deployment
+      - run-api-migrations
 
     runs-on: ubuntu-latest
 
-    if: ${{ fromJson(needs.prepare-deployment.outputs.matrix).include[0] != null }}
+    if: >-
+      ${{ !cancelled() &&
+          needs.prepare-deployment.result == 'success' &&
+          needs.prepare-deployment.outputs.has_services == 'true' &&
+          (needs.run-api-migrations.result == 'success' ||
+           (needs.run-api-migrations.result == 'skipped' &&
+            needs.prepare-deployment.outputs.migrations_changed == 'false')) }}
 
 
     steps:
@@ -179,10 +315,20 @@ jobs:
           chmod 600 ~/.ssh/id_rsa
           ssh-keyscan -t rsa github.com >> ~/.ssh/known_hosts
 
+      - name: Install yq
+        run: |
+          sudo wget -qO /usr/local/bin/yq \
+            https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+
       - name: Update GitOps manifests
-
         shell: bash
-
+        env:
+          MIGRATIONS_CHANGED: ${{ needs.prepare-deployment.outputs.migrations_changed }}
+          TARGET_ENVIRONMENT: ${{ needs.prepare-deployment.outputs.environment }}
+          RELEASE_LABEL: ${{ needs.prepare-deployment.outputs.release_label }}
+          DEPLOY_MATRIX: ${{ needs.prepare-deployment.outputs.matrix }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
 
           # Clone GitOps repository containing Helm values.
@@ -192,48 +338,54 @@ jobs:
           cd tenant-gitops-d7abee
 
 
-          VALUES_FILE="foi-flow/values-${{ needs.prepare-deployment.outputs.environment }}.yaml"
+          VALUES_FILE="foi-flow/values-${TARGET_ENVIRONMENT}.yaml"
 
 
           # Update only services affected by the PR.
-          echo '${{ needs.prepare-deployment.outputs.matrix }}' \
+          printf '%s\n' "$DEPLOY_MATRIX" \
           | jq -c '.include[]' \
-          | while read SERVICE
+          | while IFS= read -r SERVICE
           do
 
             NAME=$(echo "$SERVICE" | jq -r '.name')
 
 
             echo "Updating ${NAME}"
-            
+
             KIND=$(echo "$SERVICE" | jq -r '.kind // "deployment"')
-            
+
             if [[ "${KIND}" == "cronjob" ]]; then
               GITOPS_SECTION="cronJobs"
-            else 
+            else
               GITOPS_SECTION="deployments"
             fi
 
-            # Update image tag.
+            export GITOPS_SECTION NAME
+            # Use string values instead of interpolating expressions into yq code.
             yq e \
-              ".${GITOPS_SECTION}.${NAME}.image.tag = \"${{ env.IMAGE_TAG }}\"" \
+              '.[strenv(GITOPS_SECTION)][strenv(NAME)].image.tag = strenv(IMAGE_TAG)' \
               -i "$VALUES_FILE"
 
             # Update Pull Request Label
-            if [[ "${{ github.event.pull_request.base.ref }}" == "dev" ]]; then
+            if [[ "$BASE_REF" == "dev" ]]; then
               yq e \
-                ".${GITOPS_SECTION}.${NAME}.labels.pull-request-number = \"${{ env.IMAGE_TAG }}\"" \
+                '.[strenv(GITOPS_SECTION)][strenv(NAME)].labels."pull-request-number" = strenv(IMAGE_TAG)' \
                 -i "$VALUES_FILE"
             fi
 
 
             # Add release label only for test deployments.
-            if [[ "${{ needs.prepare-deployment.outputs.environment }}" == "test" ]]; then
+            if [[ "$TARGET_ENVIRONMENT" == "test" ]]; then
 
               yq e \
-                ".${GITOPS_SECTION}.${NAME}.labels.release-label = \"${{ needs.prepare-deployment.outputs.release_label }}\"" \
+                '.[strenv(GITOPS_SECTION)][strenv(NAME)].labels."release-label" = strenv(RELEASE_LABEL)' \
                 -i "$VALUES_FILE"
 
+              if [[ "${MIGRATIONS_CHANGED}" == "true" && "${NAME}" == "request-management-api" ]]; then
+                yq e \
+                  '.[strenv(GITOPS_SECTION)][strenv(NAME)].labels."migration-required" = "true"' \
+                  -i "$VALUES_FILE"
+              fi
             fi
 
           done
@@ -243,9 +395,11 @@ jobs:
 
           git add "$VALUES_FILE"
 
-          git commit \
-            -m "Deploy image tag ${{ env.IMAGE_TAG }} to ${{ needs.prepare-deployment.outputs.environment }}" \
-            || exit 0
+          if git diff --cached --quiet; then
+            echo "Deployment image tags are already configured."
+            exit 0
+          fi
+          git commit -m "Deploy image tag ${IMAGE_TAG} to ${TARGET_ENVIRONMENT}"
 
 
           # Retry push because multiple services may update GitOps simultaneously.
@@ -275,12 +429,18 @@ jobs:
       - prepare-deployment
       - deploy
 
+    if: needs.deploy.result == 'success' && needs.prepare-deployment.outputs.has_services == 'true'
     permissions: {}
 
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.prepare-deployment.outputs.matrix) }}
-
+    env:
+      TARGET_ENVIRONMENT: ${{ needs.prepare-deployment.outputs.environment }}
+      SERVICE_NAME: ${{ matrix.name }}
+      SERVICE_KIND: ${{ matrix.kind }}
+      OPENSHIFT4_LOGIN_REGISTRY: ${{ secrets.OPENSHIFT4_LOGIN_REGISTRY }}
+      OPENSHIFT4_SA_TOKEN: ${{ secrets.OPENSHIFT4_SA_TOKEN }}
 
     runs-on: ubuntu-latest
 
@@ -288,9 +448,9 @@ jobs:
     steps:
       # Install OC CLI
       - name: Install OC CLI
-        uses: redhat-actions/oc-installer@35b60c3f9757ae4301521556e1b75ff6f59f8d7c
+        uses: redhat-actions/openshift-tools-installer@bf1d8fd8fa963cff1d33688473e51f948748991e
         with:
-          oc_version: '4.6'
+          oc: '4.18'
 
       # Login and verify every service from the deployment matrix.
       - name: Login to OpenShift
@@ -303,40 +463,62 @@ jobs:
       - name: Verify Deployment
         shell: bash
         run: |
-          NAMESPACE="d7abee-${{ needs.prepare-deployment.outputs.environment }}"
-          DEPLOYMENT="deployment/${{ matrix.name }}"
-          EXPECTED_TAG="${{ env.IMAGE_TAG }}"
-      
+          NAMESPACE="d7abee-${TARGET_ENVIRONMENT}"
+          EXPECTED_TAG="$IMAGE_TAG"
+          case "$SERVICE_KIND" in
+            deployment)
+              DEPLOYMENT="deployment/${SERVICE_NAME}"
+              IMAGE_PATH='{.spec.template.spec.containers[0].image}'
+              ;;
+            cronjob)
+              DEPLOYMENT="cronjob/${SERVICE_NAME}"
+              IMAGE_PATH='{.spec.jobTemplate.spec.template.spec.containers[0].image}'
+              ;;
+            *)
+              echo "::error::Unsupported service kind: $SERVICE_KIND"
+              exit 1
+              ;;
+          esac
+
           oc project "${NAMESPACE}"
-      
+
           echo "========================================"
           echo "Verifying ${DEPLOYMENT}"
           echo "Namespace: ${NAMESPACE}"
           echo "Expected image tag: ${EXPECTED_TAG}"
           echo "========================================"
-      
+
           echo "Waiting for ${DEPLOYMENT} to use image tag ${EXPECTED_TAG}..."
-      
+
           for i in {1..60}; do
             DEPLOYED_IMAGE=$(oc get "${DEPLOYMENT}" \
-              -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
-      
+              -o "jsonpath=$IMAGE_PATH" 2>/dev/null || true)
+
             echo "Attempt ${i}/60 - Current image: ${DEPLOYED_IMAGE}"
-      
+
             if [[ "${DEPLOYED_IMAGE}" == *":${EXPECTED_TAG}" ]]; then
               echo "Expected image tag detected."
               break
             fi
-      
+
             if [[ "$i" -eq 60 ]]; then
               echo "::error::${DEPLOYMENT} did not update to image tag ${EXPECTED_TAG} within 10 minutes."
               echo "::error::Current image: ${DEPLOYED_IMAGE}"
               exit 1
             fi
-      
+
             sleep 10
           done
-      
+
+          if [[ "$SERVICE_KIND" == "deployment" ]]; then
+            oc rollout status "${DEPLOYMENT}" --timeout=600s
+          fi
+          DEPLOYED_IMAGE=$(oc get "${DEPLOYMENT}" -o "jsonpath=$IMAGE_PATH")
+          if [[ "${DEPLOYED_IMAGE}" != *":${EXPECTED_TAG}" ]]; then
+            echo "::error::${DEPLOYMENT} changed image tag during verification."
+            exit 1
+          fi
+
           echo "========================================"
           echo "Image verification successful"
           echo "Running image: ${DEPLOYED_IMAGE}"
@@ -364,9 +546,13 @@ jobs:
       - name: Generate Deployment Summary
         id: summary
         shell: bash
+        env:
+          DEPLOY_MATRIX: ${{ needs.prepare-deployment.outputs.matrix }}
+          TARGET_ENVIRONMENT: ${{ needs.prepare-deployment.outputs.environment }}
+          RELEASE_LABEL: ${{ needs.prepare-deployment.outputs.release_label }}
         run: |
 
-          SERVICES=$(echo '${{ needs.prepare-deployment.outputs.matrix }}' | jq -r '
+          SERVICES=$(printf '%s\n' "$DEPLOY_MATRIX" | jq -r '
             .include[]
             | "- ✅ \(.name)"
           ')
@@ -376,15 +562,15 @@ jobs:
             echo "## 🚀 Deployment Completed"
             echo
             echo "**Environment**"
-            echo "\`${{ needs.prepare-deployment.outputs.environment }}\`"
+            echo "\`${TARGET_ENVIRONMENT}\`"
             echo
             echo "**Image Tag**"
-            echo "\`${{ env.IMAGE_TAG }}\`"
+            echo "\`${IMAGE_TAG}\`"
             echo
 
-            if [[ "${{ needs.prepare-deployment.outputs.environment }}" == "test" ]]; then
+            if [[ "$TARGET_ENVIRONMENT" == "test" ]]; then
               echo "**Release Label**"
-              echo "\`${{ needs.prepare-deployment.outputs.release_label }}\`"
+              echo "\`${RELEASE_LABEL}\`"
               echo
             fi
 
