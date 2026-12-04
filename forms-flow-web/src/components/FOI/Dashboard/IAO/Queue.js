@@ -22,6 +22,9 @@ import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
 import clsx from "clsx";
 import { CustomFooter } from "../CustomFooter"
+import { useQueueColumnPreferences } from "../useQueueColumnPreferences";
+
+import QueueColumnSettings from "../QueueColumnSettings";
 
 const Queue = ({ userDetail, tableInfo, isOITeam }) => {
   const dispatch = useDispatch();
@@ -66,7 +69,7 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
   const requestFilter = useSelector((state) => state.foiRequests.queueFilter);
 
   useEffect(() => {
-    //serverSortModel = updateSortModel(sortModel);    
+    //serverSortModel = updateSortModel(sortModel);
     let serverSortModel = updateSortModel(sortModel);
     // page+1 here, because initial page value is 0 for mui-data-grid
     dispatch(
@@ -85,6 +88,11 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
   const columns = useMemo(() => {
     return tableInfo?.columns || [];
   }, [tableInfo]);
+
+  const queueKey = isOITeam ? undefined : tableInfo?.queueKey;
+  const preferenceState = useSelector((state) => state.userPreferences);
+  const columnPreferences = useQueueColumnPreferences({ columns, queueKey, userDetail, preferenceState, dispatch });
+  const { supported, columnVisibilityModel, handleColumnVisibilityChange, persistPageSize } = columnPreferences;
 
   const rows = useMemo(() => {
     return requestQueue?.data || [];
@@ -279,6 +287,16 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
           </Grid>
         </Paper>
       </Grid>
+      {supported && (
+        <Grid item xs={12}>
+          <QueueColumnSettings
+            key={JSON.stringify([userDetail?.sub ?? userDetail?.preferred_username, queueKey])}
+            columns={columns}
+            sortModel={sortModel}
+            preferences={columnPreferences}
+          />
+        </Grid>
+      )}
       <Grid item xs={12} style={{ minHeight: 300 }} className={classes.root} onMouseDown={handleRowMouseDown} onAuxClick={handleRowAuxClick}>
         <DataGrid
           autoHeight
@@ -305,10 +323,18 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
                 pageSize: newpageSize
               }
             }));
-            dispatch(saveRequestQueuePageSize(newpageSize));
+            if (supported) {
+              persistPageSize(newpageSize);
+            } else {
+              dispatch(saveRequestQueuePageSize(newpageSize));
+            }
           }}
+          {...(supported && {
+            columnVisibilityModel,
+            onColumnVisibilityModelChange: handleColumnVisibilityChange
+          })}
           components={{
-            Footer: () => <CustomFooter rowCount={requestQueue?.meta?.total || 0} defaultSortModel={tableInfo?.sort || []} footerFor={"queue"}></CustomFooter>
+            Footer: () => <CustomFooter rowCount={requestQueue?.meta?.total || 0} defaultSortModel={tableInfo?.sort || []} footerFor={"queue"}></CustomFooter>,
           }}
           sortingOrder={["desc", "asc"]}
           sortModel={[sortModel[0]]}

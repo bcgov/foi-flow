@@ -18,7 +18,11 @@ import {
   normalizeUserPreferenceDocument,
   buildQueuePageSizePreferenceDocument,
   fetchUserPreferences,
-  saveRequestQueuePageSize
+  reloadUserPreferences,
+  saveRequestQueuePageSize,
+  saveRequestQueueColumnVisibility,
+  getSavedRequestQueueColumnVisibility,
+  buildQueueColumnVisibilityPreferenceDocument
 } from "./foiUserPreferenceServices";
 
 
@@ -37,6 +41,14 @@ jest.mock(
   })
 );
 
+
+// CRA resets mock implementations before each test.
+beforeEach(() => {
+  setQueueParams.mockImplementation((payload) => ({
+    type: "TEST_QUEUE_PARAMS",
+    payload
+  }));
+});
 
 const queueParams = {
   rowsState: {
@@ -377,6 +389,237 @@ describe("foiUserPreferenceServices", () => {
     } finally {
       warning.mockRestore();
     }
+  });
+
+});
+
+
+describe("server-backed request queue column preferences", () => {
+  const initial = () => ({
+    schemaVersion: 1,
+    preferences: {
+      appearance: { compactMode: true },
+      requestQueue: {
+        pageSize: 100,
+        columnLayouts: { processing: { visibility: { receivedDate: true } } }
+      }
+    },
+    isLoaded: true,
+    loadError: false
+  });
+
+  const createStore = (preferences = initial(), username = "analyst1") => {
+    let state = { userPreferences: preferences, user: { userDetail: { preferred_username: username } }, foiRequests: { queueParams } };
+    const dispatch = jest.fn((action) => {
+      if (action.type === USER_PREFERENCES_SET) {
+        state = { ...state, userPreferences: { ...state.userPreferences, ...action.payload, isLoaded: true, loadError: false } };
+      } else if (action.type === USER_PREFERENCES_LOAD_FAILED) {
+        state = { ...state, userPreferences: { ...state.userPreferences, isLoaded: true, loadError: true } };
+      } else if (action.type === "TEST_QUEUE_PARAMS") {
+        state = { ...state, foiRequests: { ...state.foiRequests, queueParams: action.payload } };
+      }
+    });
+    return {
+      dispatch, getState: () => state,
+      setUser: (name) => { state = { ...state, user: { userDetail: { preferred_username: name } } }; }
+    };
+  };
+
+  beforeEach(() => {
+    httpGETRequest.mockReset();
+    httpPUTRequest.mockReset();
+    httpPUTRequest.mockImplementation((_url, document) => Promise.resolve({ data: document }));
+  });
+
+  test("writes visibility without overwriting page size, other queues or unknown preferences", () => {
+    const current = initial();
+    const document = buildQueueColumnVisibilityPreferenceDocument(current, "intake", { currentState: false });
+    expect(document.preferences.requestQueue.pageSize).toBe(100);
+    expect(document.preferences.appearance).toEqual({ compactMode: true });
+    expect(document.preferences.requestQueue.columnLayouts).toEqual({
+      processing: { visibility: { receivedDate: true } },
+      intake: { visibility: { currentState: false } }
+    });
+    expect(current.preferences.requestQueue.columnLayouts.intake).toBeUndefined();
+  });
+
+  test("reset removes only visibility, preserving future width and order settings", () => {
+    const current = initial();
+    current.preferences.requestQueue.columnLayouts.intake = {
+      visibility: { currentState: false }, widths: { currentState: 160 }, order: ["currentState"]
+    };
+    const document = buildQueueColumnVisibilityPreferenceDocument(current, "intake", null);
+    expect(document.preferences.requestQueue.columnLayouts.intake).toEqual({
+      widths: { currentState: 160 }, order: ["currentState"]
+    });
+    expect(document.preferences.requestQueue.columnLayouts.processing).toEqual({ visibility: { receivedDate: true } });
+    const empty = buildQueueColumnVisibilityPreferenceDocument(initial(), "processing", null);
+    expect(empty.preferences.requestQueue).not.toHaveProperty("columnLayouts");
+  });
+
+  test("ignores invalid visibility values and rejects unsupported queues", () => {
+    const document = buildQueueColumnVisibilityPreferenceDocument(initial(), "flex", { requestpagecount: true, flags: "false" });
+    expect(getSavedRequestQueueColumnVisibility(document, "flex")).toEqual({ requestpagecount: true });
+    expect(() => buildQueueColumnVisibilityPreferenceDocument(initial(), "oi", {})).toThrow();
+    expect(() => buildQueueColumnVisibilityPreferenceDocument(initial(), "__proto__", {})).toThrow();
+  });
+
+  test("reads the authenticated user's server-supplied layouts", async () => {
+    const data = buildQueueColumnVisibilityPreferenceDocument(
+      buildQueuePageSizePreferenceDocument(initial(), 20),
+      "intake",
+      { currentState: false }
+    );
+    httpGETRequest.mockResolvedValue({ data });
+    const { dispatch, getState } = createStore();
+    const loaded = await fetchUserPreferences()(dispatch, getState);
+    expect(getSavedRequestQueueColumnVisibility(loaded, "intake")).toEqual({ currentState: false });
+    expect(getSavedRequestQueueColumnVisibility(loaded, "processing")).toEqual({ receivedDate: true });
+    expect(getSavedRequestQueueColumnVisibility(loaded, "flex")).toBeUndefined();
+
+    expect(getState().userPreferences.preferences).toEqual(
+      loaded.preferences
+    );
+    expect(dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "TEST_QUEUE_PARAMS",
+        payload: expect.objectContaining({
+          rowsState: expect.objectContaining({
+            page: 0,
+            pageSize: 20
+          })
+        })
+      })
+    );
+    expect(dispatch).not.toHaveBeenCalledWith({
+      type: USER_PREFERENCES_LOAD_FAILED
+    });
+  });
+
+  test("serializes interleaved page-size, visibility and reset writes in one queue", async () => {
+    let finishFirst;
+    httpPUTRequest.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
+    const { dispatch, getState } = createStore();
+    const first = saveRequestQueuePageSize(20)(dispatch, getState);
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    const second = saveRequestQueueColumnVisibility("intake", { currentState: false })(dispatch, getState);
+    const third = saveRequestQueuePageSize(50)(dispatch, getState);
+    const fourth = saveRequestQueueColumnVisibility("flex", { requestpagecount: true })(dispatch, getState);
+    const fifth = saveRequestQueueColumnVisibility("processing", null)(dispatch, getState);
+    expect(httpPUTRequest).toHaveBeenCalledTimes(1);
+    finishFirst({ data: httpPUTRequest.mock.calls[0][1] });
+    await Promise.all([first, second, third, fourth, fifth]);
+    expect(httpPUTRequest).toHaveBeenCalledTimes(5);
+    expect(getState().userPreferences.preferences.requestQueue).toEqual({
+      pageSize: 50,
+      columnLayouts: {
+        intake: { visibility: { currentState: false } },
+        flex: { visibility: { requestpagecount: true } }
+      }
+    });
+    expect(getState().userPreferences.preferences.appearance).toEqual({ compactMode: true });
+  });
+
+  test("rejects invalid save input without clearing an existing layout", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { dispatch, getState } = createStore();
+      expect(await saveRequestQueueColumnVisibility("processing", undefined)(dispatch, getState)).toBeNull();
+      expect(httpPUTRequest).not.toHaveBeenCalled();
+      expect(getSavedRequestQueueColumnVisibility(getState().userPreferences, "processing")).toEqual({ receivedDate: true });
+    } finally { warn.mockRestore(); }
+  });
+
+  test("does not persist layouts before load or after load failure", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (const preferences of [{ ...initial(), isLoaded: false }, { ...initial(), loadError: true }]) {
+        const { dispatch, getState } = createStore(preferences);
+        expect(await saveRequestQueueColumnVisibility("intake", { currentState: false })(dispatch, getState)).toBeNull();
+      }
+      expect(httpPUTRequest).not.toHaveBeenCalled();
+    } finally { warn.mockRestore(); }
+  });
+
+  test("continues to save after a failed visibility PUT", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      httpPUTRequest.mockRejectedValueOnce(new Error("network failure"));
+      const { dispatch, getState } = createStore();
+      const failed = saveRequestQueueColumnVisibility("intake", { currentState: false })(dispatch, getState);
+      const saved = saveRequestQueuePageSize(20)(dispatch, getState);
+      expect(await failed).toBeNull();
+      expect((await saved).preferences.requestQueue.pageSize).toBe(20);
+      expect(getSavedRequestQueueColumnVisibility(getState().userPreferences, "intake")).toBeUndefined();
+      expect(httpPUTRequest).toHaveBeenCalledTimes(2);
+    } finally { warn.mockRestore(); }
+  });
+
+  test("drops queued edits and stale responses after the authenticated account changes", async () => {
+    let finishFirst;
+    httpPUTRequest.mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
+    const { dispatch, getState, setUser } = createStore();
+    const first = saveRequestQueuePageSize(20)(dispatch, getState);
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    const second = saveRequestQueueColumnVisibility("intake", { currentState: false })(dispatch, getState);
+    setUser("analyst2");
+    finishFirst({ data: httpPUTRequest.mock.calls[0][1] });
+    expect(await first).toBeNull();
+    expect(await second).toBeNull();
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(httpPUTRequest).toHaveBeenCalledTimes(1);
+  });
+
+  test("reload recovers failed hydration and deduplicates simultaneous requests", async () => {
+    const { dispatch, getState } = createStore({ ...initial(), loadError: true });
+    let finish;
+    httpGETRequest.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const first = reloadUserPreferences()(dispatch, getState);
+    const duplicate = reloadUserPreferences()(dispatch, getState);
+    expect(duplicate).toBe(first);
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    const data = buildQueueColumnVisibilityPreferenceDocument(initial(), "intake", { currentState: false });
+    finish({ data });
+    expect(await first).toEqual(normalizeUserPreferenceDocument(data));
+    expect(httpGETRequest).toHaveBeenCalledTimes(1);
+    expect(getState().userPreferences.loadError).toBe(false);
+    expect(getState().foiRequests.queueParams.rowsState.page).toBe(3);
+    expect(getSavedRequestQueueColumnVisibility(getState().userPreferences, "intake")).toEqual({ currentState: false });
+  });
+
+  test("a failed reload is recoverable and never sends a PUT", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { dispatch, getState } = createStore({ ...initial(), loadError: true });
+      httpGETRequest.mockRejectedValueOnce(new Error("network unavailable"));
+      expect(await reloadUserPreferences()(dispatch, getState)).toBeNull();
+      expect(getState().userPreferences.loadError).toBe(true);
+      httpGETRequest.mockResolvedValueOnce({ data: buildQueuePageSizePreferenceDocument(initial(), 20) });
+      expect(await reloadUserPreferences()(dispatch, getState)).not.toBeNull();
+      expect(getState().foiRequests.queueParams.rowsState).toEqual({ page: 0, pageSize: 20 });
+      expect(getState().userPreferences.loadError).toBe(false);
+      expect(httpPUTRequest).not.toHaveBeenCalled();
+    } finally { warn.mockRestore(); }
+  });
+
+  test("reload waits for outstanding PUTs and ignores a response after account change", async () => {
+    let finishSave, finishLoad;
+    httpPUTRequest.mockImplementationOnce(() => new Promise((resolve) => { finishSave = resolve; }));
+    httpGETRequest.mockImplementationOnce(() => new Promise((resolve) => { finishLoad = resolve; }));
+    const { dispatch, getState, setUser } = createStore();
+    const save = saveRequestQueuePageSize(20)(dispatch, getState);
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    const reload = reloadUserPreferences()(dispatch, getState);
+    expect(httpGETRequest).not.toHaveBeenCalled();
+    finishSave({ data: httpPUTRequest.mock.calls[0][1] });
+    await save;
+    await Promise.resolve(); await Promise.resolve();
+    expect(httpGETRequest).toHaveBeenCalledTimes(1);
+    dispatch.mockClear();
+    setUser("analyst2");
+    finishLoad({ data: initial() });
+    expect(await reload).toBeNull();
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
 });
