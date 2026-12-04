@@ -681,9 +681,9 @@ class PaymentSlaBackfill:
                 self._mark(record, SLA_CONFLICT, 'concurrent_run_created_a_row_first',
                            'own row %s removed; kept row %s' % (inserted['id'], clash['id']))
         except Exception as exc:  # pylint: disable=broad-except
-            logging.exception('payment SLA backfill: write failed for instance %s: %s',
-                              record['process_instance_id'], type(exc).__name__)
-            self._mark(record, ERROR, 'write_failed', '%s: %s' % (type(exc).__name__, exc))
+            # the full error and traceback go to the log only; the report (returned by the API) gets the class name
+            logging.exception('payment SLA backfill: write failed for instance %s', record['process_instance_id'])
+            self._mark(record, ERROR, 'write_failed', type(exc).__name__)
 
     def _clash(self, row, inserted):
         """An older row that makes the one just inserted a duplicate (another run won the race), else None."""
