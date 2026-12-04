@@ -3,15 +3,8 @@
 // A queue's column list is its catalog of supported columns. Each column may set
 //   hideable: false     -> always visible (e.g. ID number), cannot be hidden
 //   hideByDefault: true -> available to the user but hidden in the team default
-// The user's choice is stored per user and per queue in localStorage. Saved
-// choices for columns that no longer exist are ignored; columns added later
-// follow the team default until the user changes them.
-
-const STORAGE_PREFIX = "foi.queueColumns";
-const STORAGE_VERSION = 1;
-
-export const getColumnPreferenceKey = (username, queueKey) =>
-  `${STORAGE_PREFIX}:${username}:${queueKey}`;
+// Store visibility overrides in the server-backed requestQueue preferences.
+// Removed fields are ignored and new fields use their team defaults.
 
 export const isColumnHideable = (column) => column.hideable !== false;
 
@@ -36,60 +29,18 @@ export const normalizeColumnVisibility = (columns = [], model = {}) => {
   }, {});
 };
 
-const getStorage = () => {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-};
-
-export const loadColumnVisibility = (username, queueKey, columns) => {
-  const storage = getStorage();
-  if (!username || !queueKey || !storage) {
-    return getDefaultColumnVisibility(columns);
-  }
-  try {
-    const stored = JSON.parse(
-      storage.getItem(getColumnPreferenceKey(username, queueKey))
-    );
-    if (stored?.version !== STORAGE_VERSION) {
-      return getDefaultColumnVisibility(columns);
-    }
-    return normalizeColumnVisibility(columns, stored.columns);
-  } catch {
-    return getDefaultColumnVisibility(columns);
-  }
-};
-
-export const saveColumnVisibility = (username, queueKey, model) => {
-  const storage = getStorage();
-  if (!username || !queueKey || !storage) {
-    return;
-  }
-  try {
-    storage.setItem(
-      getColumnPreferenceKey(username, queueKey),
-      JSON.stringify({ version: STORAGE_VERSION, columns: model })
-    );
-  } catch {
-    // Storage full or blocked: the choice still applies for this session.
-  }
-};
-
-export const clearColumnVisibility = (username, queueKey) => {
-  const storage = getStorage();
-  if (!username || !queueKey || !storage) {
-    return;
-  }
-  try {
-    storage.removeItem(getColumnPreferenceKey(username, queueKey));
-  } catch {
-    // Ignore: falling back to defaults in memory is enough.
-  }
-};
-
 export const isDefaultColumnVisibility = (columns, model) => {
   const defaults = getDefaultColumnVisibility(columns);
   return columns.every((column) => defaults[column.field] === model?.[column.field]);
+};
+
+// Persist only deviations from the catalog, not default or locked columns.
+export const getColumnVisibilityOverrides = (columns, model) => {
+  const normalized = normalizeColumnVisibility(columns, model);
+  const defaults = getDefaultColumnVisibility(columns);
+  return Object.fromEntries(
+    columns
+      .filter((column) => normalized[column.field] !== defaults[column.field])
+      .map((column) => [column.field, normalized[column.field]])
+  );
 };

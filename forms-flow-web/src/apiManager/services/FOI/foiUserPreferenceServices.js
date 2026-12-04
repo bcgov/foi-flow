@@ -1,0 +1,281 @@
+import {
+  httpGETRequest,
+  httpPUTRequest
+} from "../../httpRequestHandler";
+
+import API from "../../endpoints";
+
+import {
+  setQueueParams
+} from "../../../actions/FOI/foiRequestActions";
+
+import {
+  setUserPreferences,
+  setUserPreferencesLoadFailed
+} from "../../../actions/FOI/userPreferenceActions";
+
+import {
+  USER_PREFERENCE_SCHEMA_VERSION,
+  DEFAULT_REQUEST_QUEUE_PAGE_SIZE,
+  DEFAULT_USER_PREFERENCE_DOCUMENT
+} from "../../../constants/FOI/userPreferences";
+
+
+const normalizePageSize = (pageSize) => {
+  const numericPageSize = Number(pageSize);
+
+  if (
+    Number.isInteger(numericPageSize) &&
+    numericPageSize > 0
+  ) {
+    return numericPageSize;
+  }
+
+  return DEFAULT_REQUEST_QUEUE_PAGE_SIZE;
+};
+
+
+export const normalizeUserPreferenceDocument = (document = {}) => {
+  const sourcePreferences =
+    document &&
+    typeof document.preferences === "object" &&
+    document.preferences !== null
+      ? document.preferences
+      : {};
+
+  const sourceRequestQueue =
+    sourcePreferences.requestQueue &&
+    typeof sourcePreferences.requestQueue === "object" &&
+    !Array.isArray(sourcePreferences.requestQueue)
+      ? sourcePreferences.requestQueue
+      : {};
+
+  return {
+    schemaVersion: USER_PREFERENCE_SCHEMA_VERSION,
+    preferences: {
+      ...sourcePreferences,
+      requestQueue: {
+        ...sourceRequestQueue,
+        pageSize: normalizePageSize(sourceRequestQueue.pageSize)
+      }
+    }
+  };
+};
+
+
+export const buildQueuePageSizePreferenceDocument = (
+  currentDocument,
+  pageSize
+) => {
+  const normalized =
+    normalizeUserPreferenceDocument(currentDocument);
+
+  return {
+    schemaVersion: USER_PREFERENCE_SCHEMA_VERSION,
+    preferences: {
+      ...normalized.preferences,
+      requestQueue: {
+        ...normalized.preferences.requestQueue,
+        pageSize: normalizePageSize(pageSize)
+      }
+    }
+  };
+};
+
+
+const asRecord = (value) =>
+  value && typeof value === "object" && !Array.isArray(value) ? value : {};
+
+const columnLayoutQueueKeys = new Set(["intake", "processing", "flex"]);
+
+export const isRequestQueueColumnLayoutKey = (queueKey) =>
+  columnLayoutQueueKeys.has(queueKey);
+
+export const getSavedRequestQueueColumnVisibility = (document, queueKey) => {
+  if (!isRequestQueueColumnLayoutKey(queueKey)) return undefined;
+  return asRecord(document?.preferences?.requestQueue?.columnLayouts?.[queueKey]).visibility;
+};
+
+// null (or no overrides) removes only this queue's visibility preference.
+// Preserve other layouts and future layout fields, such as widths/order.
+export const buildQueueColumnVisibilityPreferenceDocument = (
+  currentDocument,
+  queueKey,
+  visibility
+) => {
+  if (!isRequestQueueColumnLayoutKey(queueKey)) {
+    throw new Error("Unsupported request queue layout key");
+  }
+  if (visibility !== null && asRecord(visibility) !== visibility) {
+    throw new Error("Column visibility must be an object or null");
+  }
+
+  const normalized = normalizeUserPreferenceDocument(currentDocument);
+  const requestQueue = { ...normalized.preferences.requestQueue };
+  const layouts = { ...asRecord(requestQueue.columnLayouts) };
+  const layout = { ...asRecord(layouts[queueKey]) };
+  const overrides = Object.fromEntries(
+    Object.entries(visibility || {}).filter(([, value]) => typeof value === "boolean")
+  );
+
+  if (Object.keys(overrides).length) {
+    layout.visibility = overrides;
+  } else {
+    delete layout.visibility;
+  }
+
+  if (Object.keys(layout).length) {
+    layouts[queueKey] = layout;
+  } else {
+    delete layouts[queueKey];
+  }
+
+  if (Object.keys(layouts).length) {
+    requestQueue.columnLayouts = layouts;
+  } else {
+    delete requestQueue.columnLayouts;
+  }
+
+  return {
+    ...normalized,
+    preferences: { ...normalized.preferences, requestQueue }
+  };
+};
+
+
+export const fetchUserPreferences = ({ reload = false, expectedUser } = {}) => {
+  return (dispatch, getState) => {
+    const sameUser = () => !reload || preferenceUser(getState()) === expectedUser;
+    if (!sameUser()) return Promise.resolve(null);
+    return httpGETRequest(
+      API.FOI_USER_PREFERENCES,
+      {}
+    )
+      .then((res) => {
+        if (!sameUser()) return null;
+        const document =
+          normalizeUserPreferenceDocument(res.data);
+
+        dispatch(setUserPreferences(document));
+
+        const currentQueueParams =
+          getState().foiRequests?.queueParams || {};
+
+        const currentRowsState =
+          currentQueueParams.rowsState || {
+            page: 0,
+            pageSize: DEFAULT_REQUEST_QUEUE_PAGE_SIZE
+          };
+
+        dispatch(
+          setQueueParams({
+            ...currentQueueParams,
+            rowsState: {
+              ...currentRowsState,
+              page: reload && currentRowsState.pageSize === document.preferences.requestQueue.pageSize
+                ? currentRowsState.page : 0,
+              pageSize:
+                document.preferences.requestQueue.pageSize
+            }
+          })
+        );
+
+        return document;
+      })
+      .catch((error) => {
+        if (!sameUser()) return null;
+        console.warn(
+          "Unable to load user preferences; using defaults.",
+          error
+        );
+
+        dispatch(setUserPreferencesLoadFailed());
+
+        return reload ? null : DEFAULT_USER_PREFERENCE_DOCUMENT;
+      });
+  };
+};
+
+
+// One in-flight PUT per Redux store for ALL preference updates. The API
+// replaces the whole document, so page-size and layout writes must share
+// the same queue and build their payloads from the latest successful save.
+const pendingPreferenceSaves = new WeakMap();
+
+const preferenceUser = (state) =>
+  state.user?.userDetail?.sub ?? state.user?.userDetail?.preferred_username;
+
+// Explicit recovery after authentication. Deduplicate concurrent reloads and
+// order the GET with PUTs because they share the entire preference document.
+const pendingPreferenceReloads = new WeakMap();
+
+export const reloadUserPreferences = () => (dispatch, getState) => {
+  const user = preferenceUser(getState());
+  if (!user) return Promise.resolve(null);
+  const existing = pendingPreferenceReloads.get(dispatch);
+  if (existing?.user === user) return existing.promise;
+
+  const previous = pendingPreferenceSaves.get(dispatch) || Promise.resolve();
+  const operation = { user };
+  operation.promise = previous.catch(() => null).then(() => {
+    if (preferenceUser(getState()) !== user) return null;
+    return fetchUserPreferences({ reload: true, expectedUser: user })(dispatch, getState);
+  }).finally(() => {
+    if (pendingPreferenceReloads.get(dispatch) === operation) {
+      pendingPreferenceReloads.delete(dispatch);
+    }
+  });
+  pendingPreferenceReloads.set(dispatch, operation);
+  pendingPreferenceSaves.set(dispatch, operation.promise);
+  return operation.promise;
+};
+
+const enqueuePreferenceSave = (buildDocument) => (dispatch, getState) => {
+  const initialState = getState();
+  const user = preferenceUser(initialState);
+  const canSave = (state) =>
+    state.userPreferences?.isLoaded &&
+    !state.userPreferences?.loadError &&
+    preferenceUser(state) === user;
+
+  if (!canSave(initialState)) {
+    console.warn("User preferences are not available; change was not persisted.");
+    return Promise.resolve(null);
+  }
+
+  const previousSave = pendingPreferenceSaves.get(dispatch) || Promise.resolve();
+  const save = previousSave.catch(() => null).then(async () => {
+    const state = getState();
+    if (!canSave(state)) return null;
+
+    const document = buildDocument(state.userPreferences);
+    const res = await httpPUTRequest(API.FOI_USER_PREFERENCES, document);
+
+    // Ignore an old response if the authenticated account changed in this store.
+    if (!canSave(getState())) return null;
+
+    const savedDocument = normalizeUserPreferenceDocument(res.data);
+    dispatch(setUserPreferences(savedDocument));
+    return savedDocument;
+  }).catch((error) => {
+    console.warn("Unable to save user preferences.", error);
+    return null;
+  });
+
+  pendingPreferenceSaves.set(dispatch, save);
+  return save;
+};
+
+export const saveRequestQueuePageSize = (pageSize) =>
+  enqueuePreferenceSave((document) =>
+    buildQueuePageSizePreferenceDocument(document, pageSize)
+  );
+
+export const saveRequestQueueColumnVisibility = (queueKey, visibility) => {
+  // Capture the user's edit at enqueue time, before another event can change it.
+  const snapshot = visibility === null || asRecord(visibility) !== visibility
+    ? visibility : { ...visibility };
+  return enqueuePreferenceSave((document) =>
+    buildQueueColumnVisibilityPreferenceDocument(document, queueKey, snapshot)
+  );
+};

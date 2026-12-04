@@ -1,15 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  DataGrid,
-  GridToolbarColumnsButton,
-  GridToolbarContainer,
-} from "@mui/x-data-grid";
-import Button from "@mui/material/Button";
+import React, { useEffect, useMemo } from "react";
+import { DataGrid } from "@mui/x-data-grid";
 import "../dashboard.scss";
 import useStyles from "../CustomStyle";
 import { useDispatch, useSelector } from "react-redux";
 import { push } from "connected-react-router";
 import { fetchFOIRequestListByPage } from "../../../../apiManager/services/FOI/foiRequestServices";
+import { saveRequestQueuePageSize } from "../../../../apiManager/services/FOI/foiUserPreferenceServices";
 import Loading from "../../../../containers/Loading";
 import { setQueueFilter, setQueueParams } from "../../../../actions/FOI/foiRequestActions";
 import {
@@ -26,29 +22,9 @@ import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
 import clsx from "clsx";
 import { CustomFooter } from "../CustomFooter"
-import {
-  clearColumnVisibility,
-  getDefaultColumnVisibility,
-  isDefaultColumnVisibility,
-  loadColumnVisibility,
-  normalizeColumnVisibility,
-  saveColumnVisibility,
-} from "../columnPreferences";
+import { useQueueColumnPreferences } from "../useQueueColumnPreferences";
 
-// IMP-02 (POC): lets users choose which supported queue columns are shown.
-const QueueColumnsToolbar = ({ onRestoreDefault, isDefault }) => (
-  <GridToolbarContainer sx={{ justifyContent: "flex-end", gap: 1 }}>
-    <GridToolbarColumnsButton sx={{ color: "#38598A" }} />
-    <Button
-      size="small"
-      sx={{ color: "#38598A" }}
-      onClick={onRestoreDefault}
-      disabled={isDefault}
-    >
-      Restore team default
-    </Button>
-  </GridToolbarContainer>
-);
+import QueueColumnSettings from "../QueueColumnSettings";
 
 const Queue = ({ userDetail, tableInfo, isOITeam }) => {
   const dispatch = useDispatch();
@@ -93,7 +69,7 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
   const requestFilter = useSelector((state) => state.foiRequests.queueFilter);
 
   useEffect(() => {
-    //serverSortModel = updateSortModel(sortModel);    
+    //serverSortModel = updateSortModel(sortModel);
     let serverSortModel = updateSortModel(sortModel);
     // page+1 here, because initial page value is 0 for mui-data-grid
     dispatch(
@@ -113,29 +89,10 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
     return tableInfo?.columns || [];
   }, [tableInfo]);
 
-  const username = userDetail?.preferred_username;
-  const queueKey = tableInfo?.queueKey;
-  const [columnVisibilityModel, setColumnVisibilityModel] = useState(() =>
-    loadColumnVisibility(username, queueKey, columns)
-  );
-
-  useEffect(() => {
-    setColumnVisibilityModel(loadColumnVisibility(username, queueKey, columns));
-  }, [username, queueKey, columns]);
-
-  const handleColumnVisibilityChange = useCallback(
-    (model) => {
-      const nextModel = normalizeColumnVisibility(columns, model);
-      setColumnVisibilityModel(nextModel);
-      saveColumnVisibility(username, queueKey, nextModel);
-    },
-    [columns, username, queueKey]
-  );
-
-  const restoreDefaultColumns = useCallback(() => {
-    clearColumnVisibility(username, queueKey);
-    setColumnVisibilityModel(getDefaultColumnVisibility(columns));
-  }, [columns, username, queueKey]);
+  const queueKey = isOITeam ? undefined : tableInfo?.queueKey;
+  const preferenceState = useSelector((state) => state.userPreferences);
+  const columnPreferences = useQueueColumnPreferences({ columns, queueKey, userDetail, preferenceState, dispatch });
+  const { supported, columnVisibilityModel, handleColumnVisibilityChange, persistPageSize } = columnPreferences;
 
   const rows = useMemo(() => {
     return requestQueue?.data || [];
@@ -330,6 +287,16 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
           </Grid>
         </Paper>
       </Grid>
+      {supported && (
+        <Grid item xs={12}>
+          <QueueColumnSettings
+            key={JSON.stringify([userDetail?.sub ?? userDetail?.preferred_username, queueKey])}
+            columns={columns}
+            sortModel={sortModel}
+            preferences={columnPreferences}
+          />
+        </Grid>
+      )}
       <Grid item xs={12} style={{ minHeight: 300 }} className={classes.root} onMouseDown={handleRowMouseDown} onAuxClick={handleRowAuxClick}>
         <DataGrid
           autoHeight
@@ -347,20 +314,27 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
           paginationMode="server"
           page={rowsState?.page || 0}
           onPageChange={(newPage) => dispatch(setQueueParams({ ...queueParams, rowsState: { ...rowsState, page: newPage } }))}
-          onPageSizeChange={(newpageSize) =>
-            dispatch(setQueueParams({ ...queueParams, rowsState: { ...rowsState, pageSize: newpageSize } }))
-          }
-          columnVisibilityModel={columnVisibilityModel}
-          onColumnVisibilityModelChange={handleColumnVisibilityChange}
+          onPageSizeChange={(newpageSize) => {
+            dispatch(setQueueParams({
+              ...queueParams,
+              rowsState: {
+                ...rowsState,
+                page: 0,
+                pageSize: newpageSize
+              }
+            }));
+            if (supported) {
+              persistPageSize(newpageSize);
+            } else {
+              dispatch(saveRequestQueuePageSize(newpageSize));
+            }
+          }}
+          {...(supported && {
+            columnVisibilityModel,
+            onColumnVisibilityModelChange: handleColumnVisibilityChange
+          })}
           components={{
             Footer: () => <CustomFooter rowCount={requestQueue?.meta?.total || 0} defaultSortModel={tableInfo?.sort || []} footerFor={"queue"}></CustomFooter>,
-            ...(queueKey && { Toolbar: QueueColumnsToolbar }),
-          }}
-          componentsProps={{
-            toolbar: {
-              onRestoreDefault: restoreDefaultColumns,
-              isDefault: isDefaultColumnVisibility(columns, columnVisibilityModel),
-            },
           }}
           sortingOrder={["desc", "asc"]}
           sortModel={[sortModel[0]]}
