@@ -63,12 +63,19 @@ jobs:
             # Release label is required only for main -> test deployments.
             RELEASE_LABEL=""
             if [[ "$TARGET_ENVIRONMENT" == "test" ]]; then
-              mapfile -t labels < <(printf '%s\n' "$PR_BODY" | sed -n 's/^Release Label:[[:space:]]*//p')
+              mapfile -t labels < <(
+                printf '%s' "$PR_BODY" \
+                  | tr -d '\r' \
+                  | sed -n 's/^Release Label:[[:space:]]*//p'
+              )
+
               if [[ "${#labels[@]}" -ne 1 ]]; then
                 echo "::error::Exactly one release label is required for main deployments."
                 exit 1
               fi
+
               RELEASE_LABEL=$(printf '%s' "${labels[0]}" | sed 's/[[:space:]]*$//')
+
               if [[ ! "$RELEASE_LABEL" =~ ^[A-Za-z0-9]([A-Za-z0-9_.-]{0,61}[A-Za-z0-9])?$ ]]; then
                 echo "::error::Invalid release label (expected a nonempty Kubernetes label value)."
                 exit 1

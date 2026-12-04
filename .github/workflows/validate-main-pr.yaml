@@ -35,11 +35,11 @@ jobs:
             repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }} \
             --jq '.body')
 
-
-          RELEASE_LABEL=$(echo "$PR_BODY" \
+          # Remove Windows carriage returns before extracting the label
+          RELEASE_LABEL=$(printf '%s' "$PR_BODY" \
+            | tr -d '\r' \
             | sed -n 's/^Release Label:[[:space:]]*//p' \
             | head -1)
-
 
           if [ -z "$RELEASE_LABEL" ]; then
             echo "comment<<EOF" >> "$GITHUB_OUTPUT"
@@ -53,7 +53,6 @@ jobs:
             exit 1
           fi
 
-
           if ! [[ "$RELEASE_LABEL" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?(-.+)?$ ]]; then
             echo "comment<<EOF" >> "$GITHUB_OUTPUT"
             echo "❌ Invalid Release Label: \`$RELEASE_LABEL\`" >> "$GITHUB_OUTPUT"
@@ -65,11 +64,9 @@ jobs:
             exit 1
           fi
 
-
           echo "comment<<EOF" >> "$GITHUB_OUTPUT"
           echo "✅ Release Label verified: \`$RELEASE_LABEL\`" >> "$GITHUB_OUTPUT"
           echo "EOF" >> "$GITHUB_OUTPUT"
-
 
       - name: Comment Release Label Validation
         if: always()
@@ -78,3 +75,4 @@ jobs:
           message: |
             ${{ steps.validate.outputs.comment }}
           comment_tag: release-label-validation
+
