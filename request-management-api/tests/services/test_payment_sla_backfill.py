@@ -972,7 +972,8 @@ def test_endpoint_reports_a_failed_source_as_502_without_writing():
     status, payload, report, store, _ = run_endpoint(trio(), apply=False, camunda=Broken())
     assert status == 502
     assert report is None
-    assert 'HTTP 503' in payload['message']
+    assert 'BackfillSourceError' in payload['message']
+    assert 'HTTP 503' not in payload['message']  # the source's own text stays in the server log
     assert store.insert_calls == 0
 
 
