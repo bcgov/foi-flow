@@ -1,15 +1,17 @@
-"""Build S3 base URLs from the configured scheme and host."""
+"""Read S3 host settings that may carry a scheme."""
 
-import os
+from urllib.parse import urlsplit
 
 
-def s3_base_url(host):
-    """Return ``<scheme>://<host>`` for an S3 host given as ``host[:port]``.
+def split_s3_host(value):
+    """Split an S3 host setting into ``(base_url, host)``.
 
-    ``OSS_S3_SCHEME`` defaults to ``https``, so deployed environments are
-    unchanged; local object storage that serves plain HTTP sets it to ``http``.
-    The host keeps no scheme because ``AWSRequestsAuth`` signs the ``Host``
-    header with that exact value.
+    Deployed environments set ``host[:port]``, which keeps the historical
+    ``https://`` base URL. A local environment can set a full URL such as
+    ``http://s3.foi.localhost:8334`` to use plain HTTP. ``host`` is always the
+    bare ``host[:port]``, because ``AWSRequestsAuth`` signs the ``Host`` header
+    with that exact value.
     """
-    scheme = os.getenv('OSS_S3_SCHEME') or 'https'
-    return f'{scheme}://{host}'
+    if value and '://' in value:
+        return value.rstrip('/'), urlsplit(value).netloc
+    return f'https://{value}', value
