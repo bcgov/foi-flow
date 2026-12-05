@@ -4,6 +4,7 @@ from os import path,getenv
 
 from request_api.models.FOIRequestRecordHistory import FOIRequestRecordHistory
 from request_api.utils import json_utils
+from request_api.utils.s3 import s3_base_url
 from request_api.utils.constants import FILE_CONVERSION_FILE_TYPES, DEDUPE_FILE_TYPES, NONREDACTABLE_FILE_TYPES
 from request_api.models.FOIRequestRecords import FOIRequestRecord
 from request_api.models.FOIRequestRecordGroups import FOIRequestRecordGroups
@@ -435,12 +436,12 @@ class recordservice(recordservicebase):
             for document in documents:
                 if len(document['attributes']) > 0:
                     document['category'] = 'response'
-                document['documentpath'] = 'https://' + self.s3host + '/' + document.pop('s3uripath') + '/' + document.pop('recordfilename')
+                document['documentpath'] = s3_base_url(self.s3host) + '/' + document.pop('s3uripath') + '/' + document.pop('recordfilename')
                 document['filename'] = document.pop('displayfilename')
             return documents
         else:
             for document in documents:
-                document['s3uripath'] = 'https://' + self.s3host + '/' + document['s3uripath'] + '/' + document.pop('recordfilename')
+                document['s3uripath'] = s3_base_url(self.s3host) + '/' + document['s3uripath'] + '/' + document.pop('recordfilename')
                 document['filename'] = document.pop('displayfilename')
                 document['isselected'] = False
                 document['isredactionready'] = True
