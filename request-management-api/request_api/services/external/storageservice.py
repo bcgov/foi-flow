@@ -9,6 +9,7 @@ import logging
 
 from request_api.models.DocumentPathMapper import DocumentPathMapper
 from request_api.utils.enums import DocumentPathMapperCategory
+from request_api.utils.s3 import s3_base_url
 
 import boto3
 from botocore.exceptions import ClientError
@@ -43,7 +44,7 @@ class storageservice:
                 aws_region=s3region,
                 aws_service=s3service)
 
-            s3uri = 'https://{0}/{1}/{2}/{3}/{4}'.format(s3host,formsbucket, ministrycode, requestnumber, filename)
+            s3uri = '{0}/{1}/{2}/{3}/{4}'.format(s3_base_url(s3host),formsbucket, ministrycode, requestnumber, filename)
             response = requests.put(s3uri, data=None, auth=auth)
             header = {
                 'X-Amz-Date': response.request.headers['x-amz-date'],
@@ -80,7 +81,7 @@ class storageservice:
                 aws_region=self.s3region,
                 aws_service=self.s3service)
 
-        s3uri = 'https://{0}/{1}/{2}/{3}/{4}/{5}'.format(self.s3host,formsbucket,ministrycode,requestnumber,filestatustransition,uniquefilename)
+        s3uri = '{0}/{1}/{2}/{3}/{4}/{5}'.format(s3_base_url(self.s3host),formsbucket,ministrycode,requestnumber,filestatustransition,uniquefilename)
         response = requests.put(s3uri, data=None, auth=auth)
 
         header = {
@@ -117,7 +118,7 @@ class storageservice:
                     aws_region=self.s3region,
                     aws_service=self.s3service)
 
-            s3uri = s3sourceuri if s3sourceuri is not None else 'https://{0}/{1}/{2}/{3}/{4}/{5}'.format(self.s3host, formsbucket,ministrycode,requestnumber,filestatustransition,uniquefilename)
+            s3uri = s3sourceuri if s3sourceuri is not None else '{0}/{1}/{2}/{3}/{4}/{5}'.format(s3_base_url(self.s3host), formsbucket,ministrycode,requestnumber,filestatustransition,uniquefilename)
             response = requests.put(s3uri,data=None,auth=auth) if s3sourceuri is None  else requests.get(s3uri,auth=auth)
 
             file['filepath']=s3uri
@@ -192,7 +193,7 @@ class storageservice:
                     ExpiresIn=self.s3timeout, HttpMethod='PUT'
                     )
                 file['filepath']=response
-            file['filepathdb']='https://{0}/{1}/{2}'.format(self.s3host,formsbucket,filepath)
+            file['filepathdb']='{0}/{1}/{2}'.format(s3_base_url(self.s3host),formsbucket,filepath)
             file['uniquefilename']=uniquefilename
         return requestfilejson
 
@@ -213,7 +214,7 @@ class storageservice:
 
     def __get_s3client(self, category, docpathmapper):
         return boto3.client('s3',config=Config(signature_version='s3v4'),
-            endpoint_url='https://{0}/'.format(self.s3host),
+            endpoint_url='{0}/'.format(s3_base_url(self.s3host)),
             aws_access_key_id= docpathmapper['attributes']['s3accesskey'],
             aws_secret_access_key= docpathmapper['attributes']['s3secretkey'],
             region_name= self.s3region
@@ -251,7 +252,7 @@ class storageservice:
         if(accesskey is None or secretkey is None or s3host is None or formsbucket is None):
             raise ValueError('accesskey is None or secretkey is None or S3 host is None or formsbucket is None')
         #To DO : make the values of templatetype and templatename dynamic
-        s3uri = 'https://{0}/{1}{2}'.format(s3host,formsbucket,templatepath)
+        s3uri = '{0}/{1}{2}'.format(s3_base_url(s3host),formsbucket,templatepath)
         templatefile= self.download(s3uri)
         responsehtml=templatefile.text
         return responsehtml
