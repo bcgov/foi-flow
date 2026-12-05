@@ -1255,10 +1255,12 @@ export const RecordsLog = ({
           getFileFromS3(
             { filepath: res },
             (_err, response) => {
-              let blob = new Blob([response.data], {
-                type: "application/octet-stream",
-              });
-              saveAs(blob, filename);
+              if (!_err) {
+                let blob = new Blob([response.data], {
+                  type: "application/octet-stream",
+                });
+                saveAs(blob, filename);
+              }
               toast.update(toastID, {
                 render: _err ? "File download failed" : "Download complete",
                 type: _err ? "error" : "success",
@@ -1555,6 +1557,10 @@ export const RecordsLog = ({
           isHistoricalRequest ? undefined : bcgovcode
         );
         await getFileFromS3({ filepath: response.data }, (_err, res) => {
+          if (_err) {
+            failed++;
+            return;
+          }
           let blob = new Blob([res.data], { type: "application/octet-stream" });
           blobs.push({
             name: filename,
@@ -1575,7 +1581,7 @@ export const RecordsLog = ({
     var toastOptions = {
       render:
         failed > 0
-          ? failed.length + " file(s) failed to download"
+          ? failed + " file(s) failed to download"
           : selected.length + " Files exported",
       type: failed > 0 ? "error" : "success",
     };
