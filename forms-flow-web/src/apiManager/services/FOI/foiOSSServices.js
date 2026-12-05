@@ -91,20 +91,22 @@ import {
       responseType: 'blob',
       onDownloadProgress: rest[1]
     };  
-    return httpOSSGETRequest(headerDetails.filepath, requestOptions)
-      .then((res, dispatch) => {
+    // Report failures through the callback only. Handling the rejection as the
+    // second argument of then() means an error thrown by the callback itself is
+    // not mistaken for a download failure and the callback is never called twice.
+    return httpOSSGETRequest(headerDetails.filepath, requestOptions).then(
+      (res) => {
         if (res) {
           done(null, res);
         } else {
-          dispatch(serviceActionError(res));
           done("Error in getting files from S3");
         }
-      })
-      .catch((error, dispatch) => {
+      },
+      (error) => {
         console.log(error);
-        dispatch(serviceActionError(error));
         done("Error in getting files from S3");
-      });
+      }
+    );
   };
 
   export const getFOIS3DocumentPreSignedUrl = (filepath,ministryrequestid,dispatch,...rest) => {
