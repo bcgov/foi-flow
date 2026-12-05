@@ -21,11 +21,10 @@ import { setFOILoader } from "../../../../../actions/FOI/foiRequestActions";
 import AttachmentModal from "../../../customComponents/Attachments/AttachmentModal";
 import {
   saveFilesinS3,
-  getFileFromS3,
   postFOIS3DocumentPreSignedUrl,
-  getFOIS3DocumentPreSignedUrl,
   completeMultiPartUpload,
 } from "../../../../../apiManager/services/FOI/foiOSSServices";
+import { downloadPublicationPackage } from "../../downloadPublicationPackage";
 import { toast } from "react-toastify";
 import {
   readUploadedFileAsBytes,
@@ -309,78 +308,9 @@ const ProactiveDisclosureRequestPublicationMain = ({
     window.open(url, "_blank")?.focus();
   };
 
-  var saveAs = (blob: any, filename: any) => {
-    const fileURL = URL.createObjectURL(blob);
-    const downloadLink = document.createElement("a");
-    downloadLink.href = fileURL;
-    downloadLink.download = filename;
-    document.body.appendChild(downloadLink);
-    downloadLink.click();
-    URL.revokeObjectURL(fileURL);
-  };
 
   const downloadPackage = () => {
-    const toastID = toast.loading("Downloading file (0%)");
-    const s3filepath = foiPDFStitchedRecordForResponsePackage?.finalpackagepath;
-    getFOIS3DocumentPreSignedUrl(
-      s3filepath.split("/").slice(4).join("/"),
-      ministryId,
-      dispatch,
-      (err: any, res: any) => {
-        if (!err) {
-          getFileFromS3(
-            { filepath: res },
-            (_err: any, response: any) => {
-              if (!_err) {
-                let blob = new Blob([response.data], {
-                  type: "application/octet-stream",
-                });
-                const filename = requestNumber + ".zip";
-                saveAs(blob, filename);
-              }
-              toast.update(toastID, {
-                render: _err ? "File download failed" : "Download complete",
-                type: _err ? "error" : "success",
-                className: "file-upload-toast",
-                isLoading: false,
-                autoClose: 3000,
-                hideProgressBar: true,
-                closeOnClick: true,
-                pauseOnHover: true,
-                draggable: true,
-                closeButton: true,
-              });
-            },
-            (progressEvent: any) => {
-              toast.update(toastID, {
-                render:
-                  "Downloading file (" +
-                  Math.floor(
-                    (progressEvent.loaded / progressEvent.total) * 100,
-                  ) +
-                  "%)",
-                isLoading: true,
-              });
-            },
-          );
-        } else {
-          toast.update(toastID, {
-            render: "File download failed",
-            type: "error",
-            className: "file-upload-toast",
-            isLoading: false,
-            autoClose: 3000,
-            hideProgressBar: true,
-            closeOnClick: true,
-            pauseOnHover: true,
-            draggable: true,
-            closeButton: true,
-          });
-        }
-      },
-      "additionalfiles",
-      bcgovcode,
-    );
+    downloadPublicationPackage(foiPDFStitchedRecordForResponsePackage?.finalpackagepath, ministryId, requestNumber, bcgovcode, dispatch);
   };
 
   return (
