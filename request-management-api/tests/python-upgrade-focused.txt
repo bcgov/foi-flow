@@ -23,3 +23,4 @@ tests/restapi/test_applicant_history_contracts.py
 tests/test_migration_sources.py
 tests/services/test_formioservice.py
 tests/services/test_paymentformservice.py
+tests/services/test_s3_host_url.py

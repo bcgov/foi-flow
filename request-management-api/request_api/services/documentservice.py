@@ -11,6 +11,7 @@ from request_api.services.external.storageservice import storageservice
 from request_api.models.FOIApplicantCorrespondenceAttachments import FOIApplicantCorrespondenceAttachment
 from request_api.services.eventservice import eventservice
 from request_api.utils.enums import RequestType
+from request_api.utils.s3 import split_s3_host
 import logging
 
 import json
@@ -56,9 +57,9 @@ class documentservice:
         else:
             return self.createrawdocumentversion(requestid, documentid, documentschema, userid)
 
-    def copyrequestdocumenttonewlocation(self, newcategory, documentpath): #documentpath is full url including https://
+    def copyrequestdocumenttonewlocation(self, newcategory, documentpath): #documentpath is full url including the scheme
         # for old documentpath
-        baseurl = 'https://' + os.getenv("OSS_S3_HOST")
+        baseurl = split_s3_host(os.getenv("OSS_S3_HOST"))[0]
         location = documentpath.split('/')[3:] # bucket and filename
         bucket = location[0]
         source = "/".join(location) # /bucket/filename
