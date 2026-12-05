@@ -302,11 +302,13 @@ const OpenInfoPublicationMain = ({
           getFileFromS3(
             { filepath: res },
             (_err: any, response: any) => {
-              let blob = new Blob([response.data], {
-                type: "application/octet-stream",
-              });
-              const filename = requestNumber + ".zip";
-              saveAs(blob, filename);
+              if (!_err) {
+                let blob = new Blob([response.data], {
+                  type: "application/octet-stream",
+                });
+                const filename = requestNumber + ".zip";
+                saveAs(blob, filename);
+              }
               toast.update(toastID, {
                 render: _err ? "File download failed" : "Download complete",
                 type: _err ? "error" : "success",

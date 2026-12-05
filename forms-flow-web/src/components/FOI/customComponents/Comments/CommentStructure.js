@@ -181,6 +181,10 @@ const CommentStructure = ({ i, reply, parentId, totalcommentCount, currentIndex,
       const response = await getOSSHeaderDetails(fileInfoList, dispatch);
       for (let header of response.data) {
         await getFileFromS3(header, (_err, res) => {
+          if (_err) {
+            console.log(`Could not download comment attachment ${header.filename}`, _err);
+            return;
+          }
           let blob = new Blob([res.data], {type: "application/octet-stream"});
           blobs.push({name: header.filename, lastModified: res.headers['last-modified'], input: blob})
         });

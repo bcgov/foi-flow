@@ -59,6 +59,11 @@ export const PreviewModal = React.memo(({
       if (!err) {
         res.map(async (header: any, _index: any) => {
           getFileFromS3(header, async (_err: any, response: any) => {
+            if (_err) {
+              // Render the preview without the header/footer template.
+              console.log("Could not load the email header/footer template", _err);
+              return;
+            }
             let html = await new Response(response.data).text();
             html = replaceFFAUrlLogo(html, logo);
             setTemplate( `${html}` );

@@ -343,6 +343,10 @@ export const ApplicationFeeTab = ({
         getFOIS3DocumentPreSignedUrl(filepath, undefined, dispatch, (err: any, res: any) => {
           if (!err) {
             getFileFromS3({filepath: res}, (_err: any, response: any) => {
+              if (_err) {
+                console.log("Could not download the receipt", _err);
+                return;
+              }
               let blob = new Blob([response.data], {type: "application/pdf"});
               let blobURL = URL.createObjectURL(blob);
               if (download) {
