@@ -1240,7 +1240,7 @@
         }
       },
       "id": "c40499a0-12a6-4895-92e0-b04710c55dfa",
-      "name": "Call 'FOI Request Processing - Simplified'",
+      "name": "Call 'FOI Request Processing'",
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.3,
       "retryOnFail": false,
@@ -1337,7 +1337,7 @@
       "main": [
         [
           {
-            "node": "Call 'FOI Request Processing - Simplified'",
+            "node": "Call 'FOI Request Processing'",
             "type": "main",
             "index": 0
           }
@@ -1413,7 +1413,7 @@
         ]
       ]
     },
-    "Call 'FOI Request Processing - Simplified'": {
+    "Call 'FOI Request Processing'": {
       "main": [
         [
           {

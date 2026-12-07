@@ -3,6 +3,7 @@
 Two steps, like the CLI: a dry run returns the report and a plan hash, and an apply must quote that hash. The
 apply refuses (409) and writes nothing when the plan has changed since the dry run.
 """
+import logging
 import os
 
 from request_api.services.paymentslabackfillservice import (
@@ -61,8 +62,11 @@ def execute(options, apply, operator, camunda=None, foi=None, store=None):
                    'summary': exc.report['summary']}
         return 409, payload, exc.report
     except BackfillSourceError as exc:
-        return 502, {'status': False, 'message': 'Backfill aborted, rows written before the failure are kept and '
-                                                 'a rerun is safe: %s' % exc}, None
+        # the detail stays in the server log; the response names only the error class
+        logging.warning('payment SLA backfill aborted by a source failure: %s', exc)
+        return 502, {'status': False, 'message': 'Backfill aborted by a data source failure (%s); rows written before '
+                                                 'the failure are kept and a rerun is safe. See the server log for '
+                                                 'details.' % type(exc).__name__}, None
     finally:
         if own_foi:
             foi.close()
