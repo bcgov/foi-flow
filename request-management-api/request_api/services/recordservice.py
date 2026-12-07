@@ -4,6 +4,7 @@ from os import path,getenv
 
 from request_api.models.FOIRequestRecordHistory import FOIRequestRecordHistory
 from request_api.utils import json_utils
+from request_api.utils.s3 import split_s3_host
 from request_api.utils.constants import FILE_CONVERSION_FILE_TYPES, DEDUPE_FILE_TYPES, NONREDACTABLE_FILE_TYPES
 from request_api.models.FOIRequestRecords import FOIRequestRecord
 from request_api.models.FOIRequestRecordGroups import FOIRequestRecordGroups
@@ -43,7 +44,7 @@ class recordservice(recordservicebase):
     compressionlargefilesizelimit=getenv('COMPRESSION_STREAM_SEPARATION_FILE_SIZE_LIMIT',104857600)
     ocrlargefilesizelimit= getenv('OCR_STREAM_SEPARATION_FILE_SIZE_LIMIT',104857600)
     
-    s3host = getenv('OSS_S3_HOST')
+    s3baseurl, s3host = split_s3_host(getenv('OSS_S3_HOST'))
 
     DOC_REVIEWER_API_ERROR = 'Error in contacting Doc Reviewer API'
 
@@ -435,12 +436,12 @@ class recordservice(recordservicebase):
             for document in documents:
                 if len(document['attributes']) > 0:
                     document['category'] = 'response'
-                document['documentpath'] = 'https://' + self.s3host + '/' + document.pop('s3uripath') + '/' + document.pop('recordfilename')
+                document['documentpath'] = self.s3baseurl + '/' + document.pop('s3uripath') + '/' + document.pop('recordfilename')
                 document['filename'] = document.pop('displayfilename')
             return documents
         else:
             for document in documents:
-                document['s3uripath'] = 'https://' + self.s3host + '/' + document['s3uripath'] + '/' + document.pop('recordfilename')
+                document['s3uripath'] = self.s3baseurl + '/' + document['s3uripath'] + '/' + document.pop('recordfilename')
                 document['filename'] = document.pop('displayfilename')
                 document['isselected'] = False
                 document['isredactionready'] = True
