@@ -62,7 +62,7 @@ const Dashboard = ({ userDetail }) => {
       <Grid
         container
         direction="row"
-        className="foi-grid-container"
+        className="foi-grid-container foi-iao-dashboard"
         spacing={1}
       >
         <Grid
@@ -211,6 +211,7 @@ const Dashboard = ({ userDetail }) => {
             container
             direction="row"
             spacing={1}
+            className="foi-iao-queue-workspace"
             // className={clsx({
             //   [classes.hidden]: showAdvancedSearch || showEventQueue,
             // })}

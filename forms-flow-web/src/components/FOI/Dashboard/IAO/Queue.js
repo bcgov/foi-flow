@@ -29,8 +29,10 @@ import { useQueueLayoutInteractions } from "../useQueueLayoutInteractions";
 import { useQueueSortPreferences } from "../useQueueSortPreferences";
 import { useQueueReadability } from "../useQueueReadability";
 import { queueStripeClass } from "../queueCellPresentation";
+import { useQueueViewport } from "../useQueueViewport";
 
 const getRowId = (row) => `${row.idNumber}-${row.id}`;
+const sortingOrder = ["desc", "asc"];
 
 const Queue = ({ userDetail, tableInfo, isOITeam }) => {
   const dispatch = useDispatch();
@@ -42,27 +44,15 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
 
   const classes = useStyles();
 
-  let filterFields = [
-    "firstName",
-    "lastName",
-    "requestType",
-    "idNumber",
-    "axisRequestId",
-    "currentState",
-    "assignedToLastName",
-    "assignedToFirstName",
-    "proactiveDisclosureCategory",
-  ];
-  if (isOITeam) {
-    filterFields = [
-      "publicationStatus",
-      "axisRequestId",
-      "assignedToFirstName",
-      "assignedToLastName",
-      "proactiveDisclosureCategory",
-      "requestType"
-    ];
-  }
+  // Keep the filter list stable across layout previews and preference saves.
+  const filterFields = useMemo(() => isOITeam ? [
+    "publicationStatus", "axisRequestId", "assignedToFirstName",
+    "assignedToLastName", "proactiveDisclosureCategory", "requestType"
+  ] : [
+    "firstName", "lastName", "requestType", "idNumber", "axisRequestId",
+    "currentState", "assignedToLastName", "assignedToFirstName",
+    "proactiveDisclosureCategory"
+  ], [isOITeam]);
 
   const queueParams = useSelector((state) => state.foiRequests.queueParams);
   const rowsState = useSelector((state) => state.foiRequests.queueParams?.rowsState);
@@ -90,6 +80,30 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
     loading: columnPreferences.loading, dispatch
   });
   const sortModel = supported ? sortPreferences.sortModel : legacySortModel;
+  // Virtualize supported IAO queues by default. A local-only opt-out remains
+  // available for controlled performance comparisons until the POC is finalized.
+  const [disableVirtualizationBenchmark] = React.useState(() => {
+    if (!["localhost", "127.0.0.1"].includes(window.location.hostname)) return false;
+    try { return window.sessionStorage.getItem("imp02.virtualizedBenchmark") === "0"; }
+    catch (_) { return false; }
+  });
+  const virtualizeRows = supported && !disableVirtualizationBenchmark;
+  // Prefer CSS layout to measuring the height of surrounding controls in JS.
+  // Keep the previous viewport hook as a fallback in browsers without :has().
+  const flexWorkspace = virtualizeRows && typeof CSS !== "undefined" &&
+    Boolean(CSS.supports?.("selector(:has(*))"));
+  const [expandedScope, setExpandedScope] = React.useState(null);
+  const workspaceExpanded = flexWorkspace && expandedScope === layoutScope;
+  const toggleWorkspace = useCallback(() => {
+    setExpandedScope((previous) => previous === layoutScope ? null : layoutScope);
+  }, [layoutScope]);
+  const viewportRef = useQueueViewport(layout.gridRef, virtualizeRows && !flexWorkspace);
+  const filterLabel = {
+    myRequests: "My requests", All: "My team's requests",
+    watchingRequests: "Watching requests", unassignedRequests: "Unassigned requests"
+  }[requestFilter] || "Request queue";
+  const workspaceSummary = workspaceExpanded
+    ? `${filterLabel}${keyword ? " · Search active" : ""}` : undefined;
   const readability = useQueueReadability({ scope: layoutScope, queueKey, preferenceState,
     canPersist: columnPreferences.canPersist, dispatch });
   const rowCount = requestQueue?.meta?.total || 0;
@@ -125,7 +139,7 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
         userDetail?.preferred_username
       )
     );
-  }, [rowsState, sortModel, keyword, requestFilter, isOITeam, userDetail, supported, queueKey, columnPreferences.loading]);
+  }, [dispatch, rowsState, sortModel, keyword, requestFilter, filterFields, userDetail, supported, queueKey, columnPreferences.loading]);
 
 
   const rows = useMemo(() => {
@@ -200,6 +214,26 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
     openRequestInNewTab(row);
   };
 
+  const changeSort = sortPreferences.changeSort;
+  const handleSortChange = useCallback((model) => {
+    if (!model) return;
+    if (supported) {
+      changeSort(model);
+      return;
+    }
+    if (model.length === 0) return;
+    dispatch(setQueueParams({ ...queueParams, sortModel: model }));
+  }, [supported, changeSort, dispatch, queueParams]);
+  const handlePageChange = useCallback((newPage) => {
+    dispatch(setQueueParams({ ...queueParams, rowsState: { ...rowsState, page: newPage } }));
+  }, [dispatch, queueParams, rowsState]);
+  const handlePageSizeChange = useCallback((newpageSize) => {
+    dispatch(setQueueParams({ ...queueParams, rowsState: { ...rowsState, page: 0, pageSize: newpageSize } }));
+    if (supported) persistPageSize(newpageSize);
+    else dispatch(saveRequestQueuePageSize(newpageSize));
+  }, [dispatch, queueParams, rowsState, supported, persistPageSize]);
+  const gridSortModel = useMemo(() => supported ? sortModel : [sortModel[0]], [supported, sortModel]);
+
   if (requestQueue === null) {
     return (
       <Grid item xs={12} container alignItems="center">
@@ -208,20 +242,10 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
     );
   }
 
-  const handleSortChange = (model) => {
-    if (supported) {
-      sortPreferences.changeSort(model);
-      return;
-    }
-    if (model.length === 0) {
-      return;
-    }
-    dispatch(setQueueParams({ ...queueParams, sortModel: model }));
-  };
 
   return (
     <>
-      <Grid item container alignItems="center" xs={12}>
+      <Grid item container alignItems="center" xs={12} className="foi-queue-search-controls">
         <Paper
           component={Grid}
           sx={{
@@ -329,16 +353,22 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
             readability={readability}
             sizing={layout.sizing}
             resizeToWidth={layout.resizeToWidth}
+            workspaceExpanded={workspaceExpanded}
+            onToggleWorkspace={flexWorkspace ? toggleWorkspace : undefined}
+            workspaceSummary={workspaceSummary}
           />
         </Grid>
       )}
-      <Grid item xs={12} ref={layout.gridRef} style={{ minHeight: 300, minWidth: 0 }}
-        className={clsx(classes.root, supported && "foi-queue-layout")}
+      <Grid item xs={12} ref={viewportRef} style={{ minHeight: flexWorkspace ? undefined : 300, minWidth: 0,
+        ...(virtualizeRows && !flexWorkspace ? { height: "var(--foi-queue-viewport-height, clamp(320px, 55vh, 520px))" } : {}) }}
+        className={clsx(classes.root, supported && "foi-queue-layout", virtualizeRows && "foi-queue-viewport",
+          flexWorkspace && "foi-queue-flex", workspaceExpanded && "foi-queue-expanded")}
+        data-foi-fit-width={process.env.NODE_ENV === "development" && supported ? layout.viewportWidth || undefined : undefined}
         onPointerDownCapture={layout.onPointerDownCapture} onClickCapture={layout.onClickCapture}
-        onKeyDownCapture={layout.onKeyDownCapture}
+        onDoubleClickCapture={layout.onDoubleClickCapture} onKeyDownCapture={layout.onKeyDownCapture}
         onMouseDown={handleRowMouseDown} onAuxClick={handleRowAuxClick}>
         <DataGrid
-          autoHeight
+          autoHeight={!virtualizeRows}
           className={clsx("foi-data-grid", supported && readability.wrapText && "foi-queue-wrap")}
           getRowId={getRowId}
           rows={rows}
@@ -352,43 +382,25 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
           pagination
           paginationMode="server"
           page={rowsState?.page || 0}
-          onPageChange={(newPage) => dispatch(setQueueParams({ ...queueParams, rowsState: { ...rowsState, page: newPage } }))}
-          onPageSizeChange={(newpageSize) => {
-            dispatch(setQueueParams({
-              ...queueParams,
-              rowsState: {
-                ...rowsState,
-                page: 0,
-                pageSize: newpageSize
-              }
-            }));
-            if (supported) {
-              persistPageSize(newpageSize);
-            } else {
-              dispatch(saveRequestQueuePageSize(newpageSize));
-            }
-          }}
+          onPageChange={handlePageChange}
+          onPageSizeChange={handlePageSizeChange}
           {...(supported && {
             columnVisibilityModel,
             onColumnVisibilityModelChange: handleColumnVisibilityChange
           })}
           components={gridComponents}
-          sortingOrder={["desc", "asc"]}
-          sortModel={supported ? sortModel : [sortModel[0]]}
+          sortingOrder={sortingOrder}
+          sortModel={gridSortModel}
           sortingMode={"server"}
-          onSortModelChange={(model) => {
-            if (model) {
-              handleSortChange(model);
-            }
-          }}
+          onSortModelChange={handleSortChange}
           getRowClassName={getRowClassName}
           onRowClick={renderReviewRequest}
           loading={isLoading}
         />
-        {layout.dragGhost && <div aria-hidden="true" className="foi-queue-drag-ghost" style={layout.dragGhost.style}>
-          {layout.dragGhost.label}
-        </div>}
-        {layout.dropIndicator && <div aria-hidden="true" className="foi-queue-drop-indicator" style={layout.dropIndicator} />}
+        {supported && <>
+          <div ref={layout.dragGhostRef} aria-hidden="true" hidden className="foi-queue-drag-ghost" />
+          <div ref={layout.dropIndicatorRef} aria-hidden="true" hidden className="foi-queue-drop-indicator" />
+        </>}
       </Grid>
     </>
   );

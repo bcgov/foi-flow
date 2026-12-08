@@ -24,9 +24,17 @@
   }
   // Keep cell contents at actual column width; preserve the existing custom
   // tooltip/rendered values and only constrain their known truncation wrapper.
-  .MuiDataGrid-cell:not(.foi-queue-cell-flags) {
+  .MuiDataGrid-cell[data-field]:not(.foi-queue-cell-flags) {
     padding-left: 5px !important;
     padding-right: 5px !important;
+  }
+  // MUI v5 may append a fieldless EmptyCell based on the outer viewport
+  // width. Our fitted data columns already account for the vertical scrollbar.
+  // The filler must not create horizontal overflow or inherit data-cell padding.
+  // Real cells (including the last visible/virtualized column) have data-field.
+  .MuiDataGrid-row > .MuiDataGrid-cell:not([data-field]) {
+    display: none !important;
+    padding: 0 !important;
   }
   .foi-queue-cell-value,
   .MuiDataGrid-cell .table-cell-truncate {
@@ -79,8 +87,13 @@
     visibility: hidden;
     pointer-events: none;
   }
+  .foi-queue-drag-ghost[hidden], .foi-queue-drop-indicator[hidden] {
+    display: none !important;
+  }
   .foi-queue-drag-ghost {
     position: fixed;
+    top: 0;
+    left: 0;
     display: flex;
     align-items: center;
     box-sizing: border-box;
@@ -100,11 +113,97 @@
   }
   .foi-queue-drop-indicator {
     position: fixed;
+    top: 0;
+    left: 0;
     width: 3px;
-    transform: translateX(-1px);
     background: #38598a;
     box-shadow: 0 0 0 1px white;
     z-index: 12;
     pointer-events: none;
   }
+}
+
+// Keep this scoped to the POC settings panel (which is outside the grid).
+.foi-queue-column-settings-panel {
+  padding: 12px 16px !important;
+}
+
+// Only the virtualized IAO queue needs a viewport-sized content area.
+// Keep the existing page scroll when controls cannot fit on small screens.
+.foi-grid-container:has(.foi-queue-viewport) {
+  padding-bottom: 8px !important;
+  overflow: auto;
+}
+
+// The flex workspace replaces JS height calculations on modern browsers.
+// Fixed top clearance is retained for the existing application navbar.
+// Other dashboard tabs and the classic/benchmark queue never match these rules.
+.foi-container:has(> .foi-iao-dashboard > .foi-iao-queue-workspace > .foi-queue-flex) {
+  padding-inline: 0 !important;
+}
+.foi-iao-dashboard:has(> .foi-iao-queue-workspace > .foi-queue-flex) {
+  box-sizing: border-box;
+  width: calc(100% - 16px) !important;
+  padding: 72px 12px 8px !important;
+  margin-top: 0 !important;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 12px;
+  overflow: auto;
+}
+.foi-iao-dashboard:has(> .foi-iao-queue-workspace > .foi-queue-flex) > .foi-dashboard-row2 {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+}
+.foi-iao-queue-workspace:has(> .foi-queue-flex) {
+  // Do not shrink below the combined height of the controls and the minimum
+  // grid. On short windows the dashboard can scroll to reach all controls.
+  flex: 1 0 auto;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  min-width: 0;
+  width: 100%;
+  margin: 0 !important;
+  gap: 8px;
+}
+.foi-iao-queue-workspace:has(> .foi-queue-flex) > .MuiGrid-item {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+}
+.foi-iao-queue-workspace > .foi-queue-flex {
+  flex: 1 0 320px !important;
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+}
+.foi-iao-queue-workspace > .foi-queue-flex > .MuiDataGrid-root {
+  // A zero flex basis prevents the grid's intrinsic content height from
+  // sizing the workspace. MUI still receives a definite rendered height.
+  flex: 1 1 0;
+  height: 0;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+}
+.foi-queue-flex .MuiDataGrid-footerContainer {
+  margin-bottom: 0;
+}
+.foi-iao-dashboard:has(> .foi-iao-queue-workspace > .foi-queue-expanded) {
+  width: 100% !important;
+  padding-inline: 8px !important;
+  gap: 0;
+}
+// Keep controls mounted so the current search input, filters and settings
+// survive a mode change. The always-visible toggle restores them.
+.foi-iao-dashboard:has(> .foi-iao-queue-workspace > .foi-queue-expanded) > .foi-dashboard-row2,
+.foi-iao-queue-workspace:has(> .foi-queue-expanded) > .foi-queue-search-controls {
+  display: none !important;
 }

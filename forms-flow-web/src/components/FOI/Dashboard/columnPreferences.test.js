@@ -1,6 +1,7 @@
 import {
   normalizeColumnLayout, getColumnLayoutOverrides, moveVisibleColumn,
-  getLayoutColumnDefinitions, clampColumnWidth, getPairedColumnWidths, getPairedWidthLimits
+  getLayoutColumnDefinitions, clampColumnWidth, getPairedColumnWidths, getPairedWidthLimits,
+  usableQueueViewportWidth, completePairedResize
 } from "./columnPreferences";
 import {
   getDefaultColumnVisibility,
@@ -112,16 +113,16 @@ const visibleWidths = (definitions, model) => Object.fromEntries(definitions.fil
 test("fills the viewport with fixed saved widths, without changing preferences", () => {
   const columns = [{ field: "a", width: 100 }, { field: "b", width: 100 }, { field: "c", width: 100 }];
   const model = normalizeColumnLayout(columns, { widths: { a: 120, c: 80 } });
-  expect(visibleWidths(getLayoutColumnDefinitions(columns, model, null, 500), model)).toEqual({ a: 120, b: 100, c: 280 });
+  expect(visibleWidths(getLayoutColumnDefinitions(columns, model, null, 500), model)).toEqual({ a: 200, b: 167, c: 133 });
   expect(model.widths).toEqual({ a: 120, c: 80 });
-  expect(visibleWidths(getLayoutColumnDefinitions(columns, model, null, 200), model)).toEqual({ a: 120, b: 100, c: 80 });
+  expect(visibleWidths(getLayoutColumnDefinitions(columns, model, null, 200), model)).toEqual({ a: 80, b: 67, c: 53 });
 });
 
 test("allocates remaining viewport space to flex defaults and respects minimums", () => {
   const columns = [{ field: "fixed", width: 100 }, { field: "a", flex: 1, minWidth: 100 }, { field: "b", flex: 2, minWidth: 50 }, { field: "hidden", flex: 5, hideByDefault: true }];
   const model = normalizeColumnLayout(columns);
   expect(visibleWidths(getLayoutColumnDefinitions(columns, model, null, 400), model)).toEqual({ fixed: 100, a: 100, b: 200 });
-  expect(visibleWidths(getLayoutColumnDefinitions(columns, model, null, 200), model)).toEqual({ fixed: 100, a: 100, b: 50 });
+  expect(visibleWidths(getLayoutColumnDefinitions(columns, model, null, 200), model)).toEqual({ fixed: 50, a: 100, b: 50 });
 });
 
 test("shared divider clamps by both limits and conserves the combined width", () => {
@@ -151,4 +152,96 @@ test("fills a wide viewport even when only two required columns remain visible",
   const widths = visibleWidths(getLayoutColumnDefinitions(columns, model, null, 1600), model);
   expect(widths.flags + widths.id).toBe(1600);
   expect(getPairedColumnWidths(columns[1], columns[0], widths.id, widths.flags, 1200)).toEqual({ id: 1200, flags: 400 });
+});
+
+
+test("distributes spare width independently of order, without mutating saved preferences", () => {
+  const columns = [{ field: "a", width: 100 }, { field: "b", width: 200 }, { field: "days", width: 50 }];
+  const original = normalizeColumnLayout(columns);
+  const moved = normalizeColumnLayout(columns, { order: ["days", "b", "a"] });
+  const fit = (model) => visibleWidths(getLayoutColumnDefinitions(columns, model, null, 700), model);
+  expect(fit(original)).toEqual({ a: 200, b: 400, days: 100 });
+  expect(fit(moved)).toEqual(fit(original));
+  expect(original.widths).toEqual({});
+});
+
+test("a lone flex column does not absorb the entire available width", () => {
+  const columns = [{ field: "a", width: 100 }, { field: "b", width: 200 }, { field: "days", flex: 1, width: 50 }];
+  const model = normalizeColumnLayout(columns);
+  const fitted = visibleWidths(getLayoutColumnDefinitions(columns, model, null, 800), model);
+  expect(fitted).toEqual({ a: 200, b: 400, days: 200 });
+});
+
+test("reserves overlay scrollbar clearance but does not double-count classic scrollbars", () => {
+  const overlay = { clientWidth: 1000, offsetWidth: 1000, clientHeight: 400, scrollHeight: 1800 };
+  expect(usableQueueViewportWidth(overlay)).toBe(980);
+  expect(usableQueueViewportWidth({ ...overlay, clientWidth: 983 })).toBe(983);
+  expect(usableQueueViewportWidth({ ...overlay, offsetWidth: 1002 }, 0, 2)).toBe(980);
+  expect(usableQueueViewportWidth({ ...overlay, scrollHeight: 400 })).toBe(1000);
+  expect(usableQueueViewportWidth(null, 800)).toBe(800);
+});
+
+test("committing a pair after automatic growth keeps the other displayed columns in place", () => {
+  const columns = [{ field: "a", width: 100 }, { field: "b", width: 200 }, { field: "c", width: 50 }, { field: "hidden", hideByDefault: true }];
+  const model = normalizeColumnLayout(columns, { widths: { hidden: 170 } });
+  const fitted = getLayoutColumnDefinitions(columns, model, null, 700);
+  const changes = { a: 220, b: 380 };
+  const committed = completePairedResize(columns, model, fitted, 700, changes);
+  const restored = normalizeColumnLayout(columns, { ...model, widths: { ...model.widths, ...committed } });
+  expect(visibleWidths(getLayoutColumnDefinitions(columns, restored, null, 700), restored)).toEqual({ a: 220, b: 380, c: 100 });
+  expect(restored.widths.hidden).toBe(170);
+  expect(model.widths).toEqual({ hidden: 170 });
+});
+
+test("fits within minimums and maxima, preserving non-resizable columns", () => {
+  const columns = [{ field: "a", width: 100, maxWidth: 120 }, { field: "b", width: 100, maxWidth: 180 }, { field: "c", width: 100, resizable: false }];
+  const model = normalizeColumnLayout(columns);
+  const fit = (width) => visibleWidths(getLayoutColumnDefinitions(columns, model, null, width), model);
+  expect(fit(800)).toEqual({ a: 120, b: 180, c: 100 });
+  expect(fit(200)).toEqual({ a: 50, b: 50, c: 100 });
+  expect(fit(150)).toEqual({ a: 50, b: 50, c: 100 });
+});
+
+
+test("fits the observed 1797px layout into the 1241px scroller without changing saved preferences", () => {
+  const observed = {
+    axisRequestId: 52, selectedMinistries: 194, flags: 156, cfrduedate: 77,
+    requestType: 358, applicantName: 428, receivedDate: 229, extensions: 229,
+    requestpagecount: 74
+  };
+  const columns = Object.keys(observed).map((field) => ({ field,
+    ...(field === "selectedMinistries" ? { minWidth: 70 } : {}) }));
+  const model = normalizeColumnLayout(columns, { widths: observed });
+  const fit = (width, layout = model) => visibleWidths(getLayoutColumnDefinitions(columns, layout, null, width), layout);
+  const compact = fit(1241);
+  expect(Object.values(compact).reduce((sum, width) => sum + width, 0)).toBe(1241);
+  expect(compact.axisRequestId).toBeGreaterThanOrEqual(36);
+  expect(compact.selectedMinistries).toBeGreaterThanOrEqual(70);
+  expect(fit(1797)).toEqual(observed);
+  expect(model.widths).toEqual(observed);
+  const moved = moveVisibleColumn(columns, model, "extensions", "flags", "before");
+  expect(fit(1241, moved)).toEqual(compact);
+});
+
+test("showing hidden columns fits the viewport without overwriting their preferred widths", () => {
+  const columns = [{ field: "a", width: 100 }, { field: "b", width: 100 }, { field: "c", hideByDefault: true }];
+  const hidden = normalizeColumnLayout(columns, { widths: { a: 240, b: 240, c: 180 } });
+  const shown = normalizeColumnLayout(columns, { ...hidden, visibility: { ...hidden.visibility, c: true } });
+  const fit = (model) => visibleWidths(getLayoutColumnDefinitions(columns, model, null, 480), model);
+  expect(fit(hidden)).toEqual({ a: 240, b: 240 });
+  expect(Object.values(fit(shown)).reduce((sum, width) => sum + width, 0)).toBe(480);
+  expect(shown.widths).toEqual(hidden.widths);
+  expect(fit(normalizeColumnLayout(columns, { ...shown, visibility: hidden.visibility }))).toEqual(fit(hidden));
+});
+
+test("a manual paired resize in a compact viewport still retains unrelated displayed widths", () => {
+  const columns = [{ field: "a", width: 100 }, { field: "b", width: 100 }, { field: "c", width: 100 }, { field: "hidden", hideByDefault: true }];
+  const model = normalizeColumnLayout(columns, { widths: { a: 240, b: 240, c: 240, hidden: 180 } });
+  const fitted = getLayoutColumnDefinitions(columns, model, null, 360);
+  const changes = getPairedColumnWidths(columns[0], columns[1], 120, 120, 150);
+  const committed = completePairedResize(columns, model, fitted, 360, changes);
+  const restored = normalizeColumnLayout(columns, { ...model, widths: { ...model.widths, ...committed } });
+  expect(visibleWidths(getLayoutColumnDefinitions(columns, restored, null, 360), restored)).toEqual({ a: 150, b: 90, c: 120 });
+  expect(restored.widths.hidden).toBe(180);
+  expect(model.widths).toEqual({ a: 240, b: 240, c: 240, hidden: 180 });
 });

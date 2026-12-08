@@ -230,3 +230,38 @@ test("saves both sides of a shared divider in one PUT and preserves the other la
   expect(current.saveError).toBe(true);
   fixture.close();
 });
+
+
+test("retains identical layout and visibility references across unrelated whole-document saves", () => {
+  const fixture = mount();
+  const before = current.columnLayout;
+  const visibility = current.columnVisibilityModel;
+  fixture.update({ preferenceState: { ...ready, preferences: { requestQueue: {
+    pageSize: 50, columnLayouts: { intake: { sortModel: [{ field: "currentState", sort: "asc" }], wrapText: true } }
+  } } } });
+  expect(current.columnLayout).toBe(before);
+  expect(current.columnVisibilityModel).toBe(visibility);
+  fixture.update({ preferenceState: { ...ready, preferences: { requestQueue: {
+    pageSize: 50, columnLayouts: { intake: { widths: { currentState: 220 } } }
+  } } } });
+  expect(current.columnLayout).not.toBe(before);
+  expect(current.columnVisibilityModel).toBe(visibility);
+  fixture.close();
+});
+
+test("keeps the optimistic layout reference when the server acknowledges exactly that layout", async () => {
+  const wait = deferred();
+  const fixture = mount({ dispatch: jest.fn(() => wait.promise) });
+  act(() => { current.handleColumnVisibilityChange({ ...defaults, currentState: false }); });
+  const optimistic = current.columnLayout;
+  const visibility = current.columnVisibilityModel;
+  fixture.update({ preferenceState: { ...ready, preferences: { requestQueue: {
+    pageSize: 20, columnLayouts: { intake: { visibility: { currentState: false } } }
+  } } } });
+  expect(current.columnLayout).toBe(optimistic);
+  await act(async () => { wait.resolve({ preferences: {} }); await wait.promise; });
+  expect(current.columnLayout).toBe(optimistic);
+  expect(current.columnVisibilityModel).toBe(visibility);
+  expect(current.saving).toBe(false);
+  fixture.close();
+});

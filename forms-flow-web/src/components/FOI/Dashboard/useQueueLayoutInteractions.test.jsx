@@ -1,7 +1,9 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { normalizeColumnLayout } from "./columnPreferences";
-import { useQueueLayoutInteractions } from "./useQueueLayoutInteractions";
+import { observeQueueViewportWidth, useQueueLayoutInteractions } from "./useQueueLayoutInteractions";
+import { edgeScrollDelta, measureColumnContent } from "./queueLayoutPolish";
+import { queueViewportHeight, useQueueViewport } from "./useQueueViewport";
 
 const columns = [
   { field: "flags", headerName: "FLAGS", hideable: false },
@@ -12,16 +14,18 @@ const columns = [
 const layout = normalizeColumnLayout(columns);
 const rect = (left, width) => ({ x: left, y: 0, left, right: left + width, top: 0, bottom: 50, width, height: 50 });
 let result;
+let renderCount = 0;
 const Harness = ({ preferences, scope = "intake", sort }) => {
+  renderCount++;
   result = useQueueLayoutInteractions({ columns, preferences, scope });
-  return <div ref={result.gridRef} onPointerDownCapture={result.onPointerDownCapture} onClickCapture={result.onClickCapture} onKeyDownCapture={result.onKeyDownCapture} data-testid="grid">
+  return <div ref={result.gridRef} onPointerDownCapture={result.onPointerDownCapture} onClickCapture={result.onClickCapture} onDoubleClickCapture={result.onDoubleClickCapture} onKeyDownCapture={result.onKeyDownCapture} data-testid="grid">
     {result.gridColumns.map((column) => <div key={column.field} role="columnheader" data-field={column.field}
       className="MuiDataGrid-columnHeader" onClick={sort} data-testid={`header-${column.field}`}>
       {column.renderHeader ? column.renderHeader({ field: column.field }) : column.headerName}
       <span className="MuiDataGrid-columnSeparator" data-testid={`separator-${column.field}`} />
     </div>)}
-    {result.dragGhost && <div data-testid="ghost" style={result.dragGhost.style}>{result.dragGhost.label}</div>}
-    {result.dropIndicator && <div data-testid="drop" style={result.dropIndicator} />}
+    <div ref={result.dragGhostRef} data-testid="ghost" hidden />
+    <div ref={result.dropIndicatorRef} data-testid="drop" hidden />
   </div>;
 };
 const pointer = (target, type, x, buttons = 1) => {
@@ -76,17 +80,18 @@ test("drags the header itself, shows a ghost and commits once on drop without so
   expect(header.querySelector("[title='A']")).toBeTruthy();
   pointer(header, "pointerdown", 250);
   pointer(window, "pointermove", 253);
-  expect(screen.queryByTestId("ghost")).toBeNull();
+  expect(screen.getByTestId("ghost").hidden).toBe(true);
   pointer(window, "pointermove", 510);
   act(() => frame());
-  expect(screen.getByTestId("drop").style.left).toBe("540px");
+  expect(screen.getByTestId("drop").hidden).toBe(false);
+  expect(screen.getByTestId("drop").style.transform).toBe("translate3d(539px, 0px, 0)");
   expect(screen.getByTestId("ghost").textContent).toBe("A");
   expect(preferences.moveColumn).not.toHaveBeenCalled();
   pointer(window, "pointerup", 510, 0);
   expect(preferences.moveColumn).toHaveBeenCalledTimes(1);
   expect(preferences.moveColumn).toHaveBeenCalledWith("a", "b", "after");
-  expect(screen.queryByTestId("drop")).toBeNull();
-  expect(screen.queryByTestId("ghost")).toBeNull();
+  expect(screen.getByTestId("drop").hidden).toBe(true);
+  expect(screen.getByTestId("ghost").hidden).toBe(true);
   fireEvent.click(header, { detail: 1 });
   expect(sort).not.toHaveBeenCalled();
 });
@@ -117,11 +122,11 @@ test("cancels resize or move on Escape and queue change without saving", () => {
   pointer(screen.getByTestId("header-a"), "pointerdown", 280);
   pointer(window, "pointermove", 510);
   act(() => frame());
-  expect(screen.getByTestId("ghost")).toBeTruthy();
+  expect(screen.getByTestId("ghost").hidden).toBe(false);
   rerender(<Harness preferences={preferences} scope="flex" sort={sort} />);
   pointer(window, "pointerup", 510, 0);
   expect(preferences.moveColumn).not.toHaveBeenCalled();
-  expect(screen.queryByTestId("ghost")).toBeNull();
+  expect(screen.getByTestId("ghost").hidden).toBe(true);
 });
 
 test("offers keyboard move, resize and reset on headers without intercepting ordinary keys", () => {
@@ -143,11 +148,11 @@ test("dropping outside the rendered headers cancels reorder", () => {
   pointer(screen.getByTestId("header-a"), "pointerdown", 280);
   pointer(window, "pointermove", 650);
   act(() => frame());
-  expect(screen.queryByTestId("drop")).toBeNull();
-  expect(screen.getByTestId("ghost")).toBeTruthy();
+  expect(screen.getByTestId("drop").hidden).toBe(true);
+  expect(screen.getByTestId("ghost").hidden).toBe(false);
   pointer(window, "pointerup", 650, 0);
   expect(preferences.moveColumn).not.toHaveBeenCalled();
-  expect(screen.queryByTestId("ghost")).toBeNull();
+  expect(screen.getByTestId("ghost").hidden).toBe(true);
 });
 
 test("does not enable layout interactions for unsupported queues or failed hydration", () => {
@@ -212,4 +217,300 @@ test("coalesces pointer samples and previews the latest position", () => {
   expect(preferences.resizeColumns).not.toHaveBeenCalled();
   pointer(window, "pointerup", 429, 0);
   expect(preferences.resizeColumns).toHaveBeenCalledWith({ a: 190, b: 110 });
+});
+
+
+const makeOverflow = () => {
+  const root = screen.getByTestId("grid");
+  const headerBar = document.createElement("div");
+  headerBar.className = "MuiDataGrid-columnHeaders";
+  headerBar.getBoundingClientRect = () => rect(0, 600);
+  const scroller = document.createElement("div");
+  scroller.className = "MuiDataGrid-virtualScroller";
+  scroller.getBoundingClientRect = () => rect(0, 600);
+  Object.defineProperties(scroller, { clientWidth: { value: 600 }, scrollWidth: { value: 1000 } });
+  root.append(headerBar, scroller);
+  return scroller;
+};
+
+const mockIntrinsicWidths = () => {
+  const native = HTMLElement.prototype.getBoundingClientRect;
+  return jest.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function () {
+    if (this.parentElement?.style.left === "-100000px") return rect(0, (this.textContent || "").length * 10);
+    return native.call(this);
+  });
+};
+const appendCell = (field, text) => {
+  const cell = document.createElement("div");
+  cell.className = "MuiDataGrid-cell";
+  cell.setAttribute("data-field", field);
+  cell.style.padding = "0px 5px";
+  cell.textContent = text;
+  screen.getByTestId("grid").appendChild(cell);
+  return cell;
+};
+
+test("double-click auto-fit uses rendered content, preserves paired width and saves once", () => {
+  const { preferences, sort } = mount();
+  const measurement = mockIntrinsicWidths();
+  try {
+    appendCell("a", "012345678901234567");
+    appendCell("b", "x".repeat(100));
+    fireEvent.doubleClick(screen.getByTestId("separator-a"), { button: 0, clientX: 359 });
+    expect(preferences.resizeColumns).toHaveBeenCalledTimes(1);
+    expect(preferences.resizeColumns).toHaveBeenCalledWith({ a: 193, b: 107 });
+    expect(sort).not.toHaveBeenCalled();
+    expect(document.querySelector('div[aria-hidden="true"][style*="-100000px"]')).toBeNull();
+  } finally { measurement.mockRestore(); }
+});
+
+test("auto-fit is bounded by the adjacent column minimum, with keyboard support for the last column", () => {
+  const { preferences } = mount();
+  const measurement = mockIntrinsicWidths();
+  try {
+    appendCell("a", "x".repeat(100));
+    appendCell("b", "x".repeat(100));
+    fireEvent.doubleClick(screen.getByTestId("separator-a"), { button: 0, clientX: 359 });
+    expect(preferences.resizeColumns).toHaveBeenLastCalledWith({ a: 264, b: 36 });
+    fireEvent.doubleClick(screen.getByTestId("separator-b"), { button: 0, clientX: 539 });
+    expect(preferences.resizeColumns).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(screen.getByTestId("header-b"), { altKey: true, shiftKey: true, key: "End" });
+    expect(preferences.resizeColumns).toHaveBeenLastCalledWith({ b: 264, a: 36 });
+  } finally { measurement.mockRestore(); }
+});
+
+test("normal header double-clicks and failed hydration do not auto-fit", () => {
+  const { preferences, sort, rerender } = mount();
+  const measurement = mockIntrinsicWidths();
+  try {
+    fireEvent.doubleClick(screen.getByTestId("header-a"), { button: 0, clientX: 280 });
+    expect(preferences.resizeColumns).not.toHaveBeenCalled();
+    rerender(<Harness preferences={{ ...preferences, canPersist: false }} sort={sort} />);
+    fireEvent.doubleClick(screen.getByTestId("separator-a"), { button: 0, clientX: 359 });
+    expect(preferences.resizeColumns).not.toHaveBeenCalled();
+  } finally { measurement.mockRestore(); }
+});
+
+test("auto-fit preserves icon-only column width and does not measure another field", () => {
+  mount();
+  const measurement = mockIntrinsicWidths();
+  try {
+    appendCell("flags", "").appendChild(document.createElement("img"));
+    appendCell("a", "x".repeat(100));
+    expect(measureColumnContent(screen.getByTestId("grid"), columns[0], 100)).toBe(100);
+  } finally { measurement.mockRestore(); }
+});
+
+test("edge scrolling is directional, bounded and inactive outside its edge zones", () => {
+  expect(edgeScrollDelta(300, 0, 600, 100, 400)).toBe(0);
+  expect(edgeScrollDelta(590, 0, 600, 100, 400)).toBeGreaterThan(0);
+  expect(edgeScrollDelta(10, 0, 600, 100, 400)).toBeLessThan(0);
+  expect(edgeScrollDelta(590, 0, 600, 399, 400)).toBe(1);
+  expect(edgeScrollDelta(10, 0, 600, 1, 400)).toBe(-1);
+  expect(edgeScrollDelta(590, 0, 600, 400, 400)).toBe(0);
+  expect(edgeScrollDelta(10, 0, 600, 0, 400)).toBe(0);
+  expect(edgeScrollDelta(610, 0, 600, 100, 400)).toBe(0);
+  expect(edgeScrollDelta(590, 0, 600, 0, 0)).toBe(0);
+});
+
+test("stationary pointer near the edge keeps scrolling until cancellation without saving", () => {
+  const { preferences } = mount();
+  const scroller = makeOverflow();
+  pointer(screen.getByTestId("header-a"), "pointerdown", 280);
+  pointer(window, "pointermove", 590);
+  act(() => frame(16));
+  const first = scroller.scrollLeft;
+  expect(first).toBeGreaterThan(0);
+  act(() => frame(33));
+  expect(scroller.scrollLeft).toBeGreaterThan(first);
+  expect(preferences.moveColumn).not.toHaveBeenCalled();
+  fireEvent.keyDown(window, { key: "Escape" });
+  const stopped = scroller.scrollLeft;
+  act(() => frame(50)); // A queued callback cannot act after cancellation.
+  expect(scroller.scrollLeft).toBe(stopped);
+  expect(preferences.moveColumn).not.toHaveBeenCalled();
+});
+
+test("reorder auto-scroll stops on drop; resize never scrolls", () => {
+  const { preferences } = mount();
+  const scroller = makeOverflow();
+  pointer(screen.getByTestId("separator-a"), "pointerdown", 359);
+  pointer(window, "pointermove", 590);
+  act(() => frame(16));
+  expect(scroller.scrollLeft).toBe(0);
+  pointer(window, "pointerup", 590, 0);
+  pointer(screen.getByTestId("header-a"), "pointerdown", 280);
+  pointer(window, "pointermove", 590);
+  act(() => frame(33));
+  expect(scroller.scrollLeft).toBeGreaterThan(0);
+  pointer(window, "pointerup", 510, 0);
+  expect(preferences.moveColumn).toHaveBeenCalledTimes(1);
+  expect(preferences.moveColumn).toHaveBeenCalledWith("a", "b", "after");
+  const stopped = scroller.scrollLeft;
+  act(() => frame(50));
+  expect(scroller.scrollLeft).toBe(stopped);
+});
+
+
+test("reorder frames update the ghost and drop marker without re-rendering the queue", () => {
+  const { preferences } = mount();
+  const before = renderCount;
+  pointer(screen.getByTestId("header-a"), "pointerdown", 280);
+  pointer(window, "pointermove", 410);
+  act(() => frame(16));
+  expect(screen.getByTestId("ghost").hidden).toBe(false);
+  const firstTransform = screen.getByTestId("ghost").style.transform;
+  pointer(window, "pointermove", 510);
+  act(() => frame(33));
+  expect(screen.getByTestId("ghost").style.transform).not.toBe(firstTransform);
+  expect(renderCount).toBe(before);
+  expect(preferences.moveColumn).not.toHaveBeenCalled();
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.getByTestId("ghost").hidden).toBe(true);
+  expect(screen.getByTestId("drop").hidden).toBe(true);
+  expect(preferences.moveColumn).not.toHaveBeenCalled();
+});
+
+
+test("viewport height fills available space without following dashboard scroll", () => {
+  expect(queueViewportHeight(300, 0, 900, 900)).toBe(584);
+  expect(queueViewportHeight(200, 100, 900, 900)).toBe(584);
+  expect(queueViewportHeight(300, 0, 1200, 1000)).toBe(684);
+  expect(queueViewportHeight(720, 0, 800, 800)).toBe(320);
+  expect(queueViewportHeight(NaN, 0, 900, 900)).toBeNull();
+});
+
+test("viewport observes controls and releases its CSS height when disabled", () => {
+  const attach = jest.fn();
+  const Wrapper = ({ enabled }) => {
+    const viewport = useQueueViewport(attach, enabled);
+    return <div className="foi-grid-container" data-testid="dashboard">
+      <div data-testid="controls" />
+      <div ref={viewport} data-testid="viewport" />
+    </div>;
+  };
+  const previous = global.ResizeObserver;
+  const observe = jest.fn();
+  const disconnect = jest.fn();
+  let notify;
+  global.ResizeObserver = function (callback) { notify = callback; this.observe = observe; this.disconnect = disconnect; };
+  const ui = render(<Wrapper enabled={true} />);
+  try {
+    const node = screen.getByTestId("viewport");
+    const dashboard = screen.getByTestId("dashboard");
+    dashboard.getBoundingClientRect = () => ({ bottom: window.innerHeight });
+    node.getBoundingClientRect = () => ({ top: 100 });
+    expect(observe).toHaveBeenCalledWith(screen.getByTestId("controls"));
+    expect(observe).not.toHaveBeenCalledWith(node);
+    act(() => { notify(); frame(16); });
+    expect(node.style.getPropertyValue("--foi-queue-viewport-height")).toBe(`${Math.max(320, window.innerHeight - 116)}px`);
+    ui.rerender(<Wrapper enabled={false} />);
+    expect(disconnect).toHaveBeenCalled();
+    expect(node.style.getPropertyValue("--foi-queue-viewport-height")).toBe("");
+  } finally { ui.unmount(); global.ResizeObserver = previous; }
+});
+
+// The real MUI scroll container can be mounted after the wrapper's effect, or
+// replaced when the grid reinitializes. Model the 1256/1241px browser case.
+const mockWidthObservers = () => {
+  const previousResize = window.ResizeObserver;
+  const previousMutation = window.MutationObserver;
+  const resize = { observe: jest.fn(), disconnect: jest.fn() };
+  const mutation = { observe: jest.fn(), disconnect: jest.fn() };
+  window.ResizeObserver = function (callback) { resize.notify = callback; return resize; };
+  window.MutationObserver = function (callback) { mutation.notify = callback; return mutation; };
+  return { resize, mutation, restore: () => {
+    window.ResizeObserver = previousResize;
+    window.MutationObserver = previousMutation;
+  } };
+};
+const makeMeasuredScroller = (client = 1241, outer = 1256) => {
+  const grid = document.createElement("div");
+  grid.className = "MuiDataGrid-root";
+  Object.defineProperty(grid, "clientWidth", { value: outer });
+  const scroller = document.createElement("div");
+  scroller.className = "MuiDataGrid-virtualScroller";
+  const size = { clientWidth: client, offsetWidth: outer, clientHeight: 500, scrollHeight: 2000 };
+  for (const name of Object.keys(size)) Object.defineProperty(scroller, name, { get: () => size[name] });
+  const content = document.createElement("div");
+  content.className = "MuiDataGrid-virtualScrollerContent";
+  scroller.appendChild(content);
+  grid.appendChild(scroller);
+  return { grid, scroller, content, size };
+};
+
+test("fits to a late-mounted live scroller rather than the full outer grid width", () => {
+  const mocks = mockWidthObservers();
+  const wrapper = document.createElement("div");
+  Object.defineProperty(wrapper, "clientWidth", { value: 1256 });
+  const onWidth = jest.fn();
+  const stop = observeQueueViewportWidth(wrapper, onWidth);
+  try {
+    expect(onWidth.mock.calls).toEqual([[1256]]);
+    expect(mocks.mutation.observe).toHaveBeenCalledWith(wrapper, { childList: true, subtree: true });
+    const next = makeMeasuredScroller();
+    wrapper.appendChild(next.grid);
+    mocks.mutation.notify();
+    expect(onWidth.mock.calls).toEqual([[1256], [1241]]);
+    expect(mocks.resize.observe).toHaveBeenCalledWith(next.scroller);
+    expect(mocks.resize.observe).toHaveBeenCalledWith(next.content);
+    expect(mocks.mutation.observe).toHaveBeenCalledWith(next.scroller, { childList: true });
+    expect(mocks.mutation.observe).not.toHaveBeenCalledWith(next.content, expect.anything());
+    mocks.resize.notify();
+    window.dispatchEvent(new Event("resize"));
+    expect(onWidth).toHaveBeenCalledTimes(2);
+  } finally { stop(); mocks.restore(); }
+});
+
+test("reattaches to a replacement scroller and handles scrollbar changes without redundant callbacks", () => {
+  const mocks = mockWidthObservers();
+  const wrapper = document.createElement("div");
+  const first = makeMeasuredScroller();
+  wrapper.appendChild(first.grid);
+  const onWidth = jest.fn();
+  const stop = observeQueueViewportWidth(wrapper, onWidth);
+  try {
+    expect(onWidth.mock.calls).toEqual([[1241]]);
+    const replacement = makeMeasuredScroller(1256);
+    replacement.size.scrollHeight = 500;
+    wrapper.replaceChild(replacement.grid, first.grid);
+    mocks.mutation.notify();
+    expect(onWidth.mock.calls).toEqual([[1241], [1256]]);
+    expect(mocks.resize.observe).toHaveBeenCalledWith(replacement.scroller);
+    first.size.clientWidth = 100;
+    mocks.resize.notify();
+    expect(onWidth).toHaveBeenCalledTimes(2);
+    replacement.size.scrollHeight = 2000; // overlay scrollbar, no classic gutter
+    mocks.resize.notify();
+    expect(onWidth).toHaveBeenLastCalledWith(1236);
+    replacement.size.clientWidth = 1241; // classic scrollbar now occupies 15px
+    mocks.resize.notify();
+    expect(onWidth).toHaveBeenLastCalledWith(1241);
+    mocks.resize.notify();
+    expect(onWidth).toHaveBeenCalledTimes(4);
+    stop();
+    replacement.size.clientWidth = 1200;
+    mocks.resize.notify();
+    mocks.mutation.notify();
+    window.dispatchEvent(new Event("resize"));
+    expect(onWidth).toHaveBeenCalledTimes(4);
+  } finally { stop(); mocks.restore(); }
+});
+
+test("a late scrollbar measurement updates fitted definitions without saving preferences", () => {
+  const mocks = mockWidthObservers();
+  const ui = mount();
+  try {
+    const wrapper = screen.getByTestId("grid");
+    const next = makeMeasuredScroller();
+    act(() => { wrapper.appendChild(next.grid); mocks.mutation.notify(); });
+    expect(result.viewportWidth).toBe(1241);
+    expect(result.gridColumns.reduce((sum, column) => sum + column.width, 0)).toBe(1241);
+    expect(ui.preferences.resizeColumns).not.toHaveBeenCalled();
+    expect(ui.preferences.resizeColumn).not.toHaveBeenCalled();
+    expect(ui.preferences.moveColumn).not.toHaveBeenCalled();
+    const definitions = result.gridColumns;
+    act(() => mocks.resize.notify());
+    expect(result.gridColumns).toBe(definitions);
+  } finally { ui.unmount(); mocks.restore(); }
 });

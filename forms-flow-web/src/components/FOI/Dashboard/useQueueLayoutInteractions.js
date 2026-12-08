@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { unstable_batchedUpdates } from "react-dom";
 import {
-  getLayoutColumnDefinitions, getPairedColumnWidths, getPairedWidthLimits, getColumnWidthLimits, isColumnMovable, isColumnResizable
+  getLayoutColumnDefinitions, getPairedColumnWidths, getPairedWidthLimits, getColumnWidthLimits, isColumnMovable, isColumnResizable,
+  usableQueueViewportWidth, completePairedResize
 } from "./columnPreferences";
 import { decorateQueueCell } from "./queueCellPresentation";
+import { getHorizontalViewport, getDragScroll, measureColumnContent } from "./queueLayoutPolish";
 import "./queueColumnLayout.scss";
 
 const headerSelector = '.MuiDataGrid-columnHeader[data-field]';
@@ -20,7 +22,7 @@ const headerAt = (root, target) => {
 // not infer a column from a virtualized or offscreen DOM node.
 const findDrop = (root, columns, field, x, y) => {
   if (!root) return null;
-  const bounds = root.getBoundingClientRect();
+  const bounds = getHorizontalViewport(root);
   if (x < bounds.left || x > bounds.right) return null;
   const movable = new Set(columns.filter(isColumnMovable).map((column) => column.field));
   for (const header of root.querySelectorAll(headerSelector)) {
@@ -60,6 +62,65 @@ const sizingFor = (state, field, root, allowLeft = true) => {
   return limits ? { column, neighbor, width, neighborWidth, ...limits } : null;
 };
 
+const commitResize = (state, changes) => state.preferences.resizeColumns(
+  completePairedResize(state.columns, state.preferences.columnLayout, state.baseDefinitions, state.viewportWidth, changes));
+
+// MUI may mount or replace its scroll elements after our wrapper ref is set.
+// Measure the live viewport, not a node captured during the first render.
+// Observe structural parents rather than the virtualized rows themselves.
+export const observeQueueViewportWidth = (gridNode, onWidth) => {
+  const view = gridNode.ownerDocument?.defaultView || window;
+  let observed = [];
+  let lastWidth;
+  let disposed = false;
+  let resizeObserver, mutationObserver;
+  const measure = () => {
+    if (disposed) return;
+    const grid = gridNode.querySelector(".MuiDataGrid-root");
+    const scroller = (grid || gridNode).querySelector(".MuiDataGrid-virtualScroller");
+    const content = scroller?.querySelector(".MuiDataGrid-virtualScrollerContent");
+    const targets = [grid, scroller, content];
+    if (targets.some((element, index) => element !== observed[index])) {
+      observed = targets;
+      resizeObserver?.disconnect();
+      for (const element of new Set([gridNode, ...targets].filter(Boolean))) {
+        resizeObserver?.observe(element);
+      }
+      mutationObserver?.disconnect();
+      if (content && gridNode.contains(content)) {
+        // Once ready, watch only the structural path to the scroller/content.
+        // Virtual row mount/unmount and text changes do not need remeasurement.
+        for (let parent = content.parentElement; parent; parent = parent.parentElement) {
+          mutationObserver?.observe(parent, { childList: true });
+          if (parent === gridNode) break;
+        }
+      } else {
+        // The grid's internal body may not exist yet during initialization.
+        mutationObserver?.observe(gridNode, { childList: true, subtree: true });
+      }
+    }
+    const style = scroller ? view.getComputedStyle(scroller) : null;
+    const borders = (Number.parseFloat(style?.borderLeftWidth) || 0) + (Number.parseFloat(style?.borderRightWidth) || 0);
+    const width = usableQueueViewportWidth(scroller, grid?.clientWidth || gridNode.clientWidth || 0, borders);
+    // A layout or content observer notification with unchanged available
+    // width is not a reason to re-render the queue or persist preferences.
+    if (width > 0 && width !== lastWidth) {
+      lastWidth = width;
+      onWidth(width);
+    }
+  };
+  resizeObserver = typeof view.ResizeObserver === "function" ? new view.ResizeObserver(measure) : null;
+  mutationObserver = typeof view.MutationObserver === "function" ? new view.MutationObserver(measure) : null;
+  measure();
+  view.addEventListener("resize", measure);
+  return () => {
+    disposed = true;
+    resizeObserver?.disconnect();
+    mutationObserver?.disconnect();
+    view.removeEventListener("resize", measure);
+  };
+};
+
 // Independent interactions, using the Community grid's normal colDef props.
 // No internal grid state mutation, Pro feature switches, or extra dependency.
 export const useQueueLayoutInteractions = ({ columns, preferences, scope }) => {
@@ -72,40 +133,55 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope }) => {
   }, []);
   useLayoutEffect(() => {
     if (!gridNode || !preferences.supported) return;
-    const scroller = gridNode.querySelector(".MuiDataGrid-virtualScroller");
-    const grid = gridNode.querySelector(".MuiDataGrid-root");
-    const measure = () => {
-      const width = Math.floor(scroller?.clientWidth || grid?.clientWidth || gridNode.clientWidth || 0);
-      if (width > 0) setViewportWidth((previous) => previous === width ? previous : width);
-    };
-    measure();
-    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
-    observer?.observe(gridNode);
-    if (scroller) observer?.observe(scroller);
-    window.addEventListener("resize", measure);
-    return () => { observer?.disconnect(); window.removeEventListener("resize", measure); };
+    return observeQueueViewportWidth(gridNode, setViewportWidth);
   }, [gridNode, preferences.supported]);
   const active = useRef(null);
   const swallowClick = useRef(false);
   const [preview, setPreview] = useState(null);
-  const [dropIndicator, setDropIndicator] = useState(null);
-  const [dragGhost, setDragGhost] = useState(null);
+  // These two inert overlays are rendered once. Only their transform and
+  // visibility change during a reorder; the grid does not need a React render.
+  const dragGhostRef = useRef(null);
+  const dropIndicatorRef = useRef(null);
+  const clearMovePreview = useCallback(() => {
+    if (dragGhostRef.current) dragGhostRef.current.hidden = true;
+    if (dropIndicatorRef.current) dropIndicatorRef.current.hidden = true;
+  }, []);
+  const paintMovePreview = useCallback((ghost, indicator) => {
+    const ghostNode = dragGhostRef.current;
+    const indicatorNode = dropIndicatorRef.current;
+    if (ghostNode) {
+      if (ghost) {
+        if (ghostNode.textContent !== ghost.label) ghostNode.textContent = ghost.label;
+        const { left, top, width, height } = ghost.style;
+        ghostNode.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+        if (ghostNode.style.width !== `${width}px`) ghostNode.style.width = `${width}px`;
+        if (ghostNode.style.height !== `${height}px`) ghostNode.style.height = `${height}px`;
+        ghostNode.hidden = false;
+      } else ghostNode.hidden = true;
+    }
+    if (indicatorNode) {
+      if (indicator) {
+        indicatorNode.style.transform = `translate3d(${indicator.left - 1}px, ${indicator.top}px, 0)`;
+        if (indicatorNode.style.height !== `${indicator.height}px`) indicatorNode.style.height = `${indicator.height}px`;
+        indicatorNode.hidden = false;
+      } else indicatorNode.hidden = true;
+    }
+  }, []);
   const latest = useRef(null);
 
   useEffect(() => {
     // Cancel an in-progress gesture on account/queue change, lost persistence
     // capability or unmount. Never save on cancellation.
     setPreview(null);
-    setDropIndicator(null);
-    setDragGhost(null);
+    clearMovePreview();
     swallowClick.current = false;
-    return () => active.current?.dispose();
-  }, [scope, preferences.canPersist, viewportWidth]);
+    return () => { active.current?.dispose(); clearMovePreview(); };
+  }, [scope, preferences.canPersist, viewportWidth, clearMovePreview]);
 
   const baseDefinitions = useMemo(() => preferences.supported
     ? getLayoutColumnDefinitions(columns, preferences.columnLayout, null, viewportWidth)
     : columns, [columns, preferences.supported, preferences.columnLayout, viewportWidth]);
-  latest.current = { columns, preferences, scope, baseDefinitions };
+  latest.current = { columns, preferences, scope, baseDefinitions, viewportWidth };
 
   const decoratedColumns = useMemo(() => {
     if (!preferences.supported) return columns;
@@ -159,8 +235,36 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope }) => {
     const info = sizingFor(state, field, gridRef.current);
     if (!info) return;
     const changes = getPairedColumnWidths(info.column, info.neighbor, info.width, info.neighborWidth, width);
-    if (changes && changes[field] !== info.width) state.preferences.resizeColumns(changes);
+    if (changes && changes[field] !== info.width) commitResize(state, changes);
   }, []);
+
+  const autoFitColumn = useCallback((field, allowLeft = true) => {
+    const state = latest.current;
+    if (!state.preferences.supported || !state.preferences.canPersist || active.current) return;
+    const root = gridRef.current;
+    const info = sizingFor(state, field, root, allowLeft);
+    if (!info) return;
+    const width = measureColumnContent(root, info.column, info.width);
+    if (!Number.isFinite(width)) return;
+    const changes = getPairedColumnWidths(info.column, info.neighbor, info.width, info.neighborWidth, width);
+    if (changes && changes[field] !== info.width) commitResize(state, changes);
+  }, []);
+
+  const onDoubleClickCapture = useCallback((event) => {
+    const state = latest.current;
+    if (!state.preferences.supported || !state.preferences.canPersist || active.current || event.button !== 0) return;
+    const header = headerAt(gridRef.current, event.target);
+    if (!header) return;
+    const rect = header.getBoundingClientRect();
+    const separator = Boolean(event.target.closest?.(separatorSelector));
+    if (!separator && (event.target.closest?.(interactiveSelector) || rect.width <= 0 ||
+      event.clientX < rect.right - 6 || event.clientX > rect.right + 2)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // The outer edge remains locked. Double-click fits the column on the
+    // left of an internal divider; keyboard auto-fit also supports the last.
+    autoFitColumn(header.getAttribute("data-field"), false);
+  }, [autoFitColumn]);
 
   const onPointerDownCapture = useCallback((event) => {
     if (active.current) return;
@@ -237,18 +341,37 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope }) => {
     const cancel = () => {
       dispose();
       setPreview(null);
-      setDropIndicator(null);
-      setDragGhost(null);
+      clearMovePreview();
     };
     const cancelPointer = (e) => { if (samePointer(e)) cancel(); };
     const key = (e) => {
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); }
     };
+    const renderFrame = (timestamp) => {
+      gesture.frame = null;
+      if (!valid() || !gesture.point) return;
+      const elapsed = Number.isFinite(timestamp) && Number.isFinite(gesture.lastFrame)
+        ? timestamp - gesture.lastFrame : 16.67;
+      gesture.lastFrame = timestamp;
+      // Scroll only during a reorder, never resize. Keep ticking at an edge
+      // even if the pointer is stationary; the native scroll event lets MUI
+      // synchronize virtualized headers before the next drop calculation.
+      const scroll = mode === "move" ? getDragScroll(root, gesture.point, elapsed) : null;
+      if (scroll) scroll.scroller.scrollLeft += scroll.delta;
+      calculate(gesture.point);
+      if (mode === "resize" && gesture.widths) setPreview((previous) => {
+        const unchanged = previous?.scope === gesture.scope && Object.entries(gesture.widths).every(([id, width]) => previous?.widths?.[id] === width);
+        return unchanged ? previous : { widths: gesture.widths, scope: gesture.scope };
+      });
+      else if (mode === "move") paintMovePreview(gesture.ghost, gesture.drop?.indicator);
+      // One additional frame after the last scroll also refreshes the drop
+      // target at the edge of the newly rendered header range.
+      if (scroll && valid()) gesture.frame = window.requestAnimationFrame(renderFrame);
+      else gesture.lastFrame = undefined;
+    };
     const move = (e) => {
       if (!samePointer(e)) return;
       if (!valid() || e.buttons === 0) { cancel(); return; }
-      // Coalesce pointer samples before measuring drop targets or creating
-      // previews. Only the most recent pointer position is rendered per frame.
       if (Math.abs(e.clientX - startX) >= movementThreshold) {
         gesture.moved = true;
         swallowClick.current = true;
@@ -256,19 +379,7 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope }) => {
       gesture.point = { clientX: e.clientX, clientY: e.clientY };
       if ((mode === "resize" || gesture.moved) && e.cancelable) e.preventDefault();
       if (!gesture.moved || gesture.frame !== null) return;
-      gesture.frame = window.requestAnimationFrame(() => {
-        gesture.frame = null;
-        if (!valid()) return;
-        calculate(gesture.point);
-        if (mode === "resize" && gesture.widths) setPreview((previous) => {
-          const unchanged = previous?.scope === gesture.scope && Object.entries(gesture.widths).every(([id, width]) => previous?.widths?.[id] === width);
-          return unchanged ? previous : { widths: gesture.widths, scope: gesture.scope };
-        });
-        else unstable_batchedUpdates(() => {
-          setDropIndicator(gesture.drop?.indicator || null);
-          setDragGhost(gesture.ghost || null);
-        });
-      });
+      gesture.frame = window.requestAnimationFrame(renderFrame);
     };
     const finish = (e) => {
       if (!samePointer(e)) return;
@@ -277,12 +388,11 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope }) => {
       dispose();
       unstable_batchedUpdates(() => {
         if (gesture.moved) {
-          if (mode === "resize" && gesture.widths && pair.width !== gesture.widths[field]) latest.current.preferences.resizeColumns(gesture.widths);
+          if (mode === "resize" && gesture.widths && pair.width !== gesture.widths[field]) commitResize(latest.current, gesture.widths);
           else if (mode === "move" && gesture.drop) latest.current.preferences.moveColumn(field, gesture.drop.target, gesture.drop.side);
         }
         setPreview(null);
-        setDropIndicator(null);
-        setDragGhost(null);
+        clearMovePreview();
       });
     };
     gesture.dispose = dispose;
@@ -292,7 +402,7 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope }) => {
     window.addEventListener("pointercancel", cancelPointer, true);
     window.addEventListener("keydown", key, true);
     window.addEventListener("blur", cancel);
-  }, []);
+  }, [paintMovePreview, clearMovePreview]);
 
   const onClickCapture = useCallback((event) => {
     if (!latest.current.preferences.supported || !headerAt(gridRef.current, event.target)) return;
@@ -324,8 +434,9 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope }) => {
       if (neighbor && isColumnMovable(state.columns.find((item) => item.field === neighbor))) {
         moveColumn(field, neighbor, left ? "before" : "after");
       }
-    } else if (["ArrowUp", "ArrowDown", "Home"].includes(event.key) && isColumnResizable(column)) {
+    } else if (["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key) && isColumnResizable(column)) {
       if (event.key === "Home") resizeColumn(field, null);
+      else if (event.key === "End") autoFitColumn(field);
       else {
         const width = header.getBoundingClientRect().width;
         if (width > 0) resizeToWidth(field, Math.round(width) + (event.key === "ArrowUp" ? 10 : -10));
@@ -333,7 +444,7 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope }) => {
     } else return;
     event.preventDefault();
     event.stopPropagation();
-  }, [resizeToWidth]);
+  }, [resizeToWidth, autoFitColumn]);
 
-  return { gridRef: attachGrid, gridColumns, sizing, resizeToWidth, onPointerDownCapture, onClickCapture, onKeyDownCapture, dropIndicator, dragGhost };
+  return { gridRef: attachGrid, gridColumns, viewportWidth, sizing, resizeToWidth, onPointerDownCapture, onClickCapture, onDoubleClickCapture, onKeyDownCapture, dropIndicatorRef, dragGhostRef };
 };

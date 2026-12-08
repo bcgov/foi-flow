@@ -12,6 +12,8 @@ import LockOutlined from "@mui/icons-material/LockOutlined";
 import Refresh from "@mui/icons-material/Refresh";
 import Restore from "@mui/icons-material/Restore";
 import Undo from "@mui/icons-material/Undo";
+import Fullscreen from "@mui/icons-material/Fullscreen";
+import FullscreenExit from "@mui/icons-material/FullscreenExit";
 import { isColumnHideable, normalizeColumnVisibility } from "./columnPreferences";
 import { QueueColumnLayoutControls } from "./QueueColumnLayoutControls";
 
@@ -24,7 +26,8 @@ const labelFor = (column) => column.headerName || column.field;
 
 // Inline disclosure, intentionally outside the grid: expanding it never
 // overlays queue rows, and changes do not recreate the DataGrid.
-const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences, sizing, resizeToWidth, readability }) => {
+const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences, sizing, resizeToWidth, readability,
+  workspaceExpanded = false, onToggleWorkspace, workspaceSummary }) => {
   const [open, setOpen] = useState(false);
   const trigger = useRef(null);
   const heading = useRef(null);
@@ -60,6 +63,9 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
   return (
     <Box sx={{ my: "8px" }}>
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: "8px" }}>
+        {workspaceSummary && <Typography variant="caption" sx={{ mr: "auto", color: "#38598A", fontWeight: 600 }}>
+          {workspaceSummary}
+        </Typography>}
         {hiddenSort && <Typography variant="caption" sx={{ color: "#555" }}>Sorted by hidden column: {labelFor(sortColumn)}</Typography>}
         {loading && <Typography role="status" variant="body2">Loading preferences…</Typography>}
         {!loading && loadError && (
@@ -103,6 +109,13 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
             <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Refresh />} onClick={retryPageSize}>Retry page size</Button>
           </>
         )}
+        {onToggleWorkspace && <Button variant="outlined" size="small" sx={controlStyle}
+          startIcon={workspaceExpanded ? <FullscreenExit /> : <Fullscreen />}
+          aria-label="Expanded queue workspace" aria-pressed={workspaceExpanded}
+          title={workspaceExpanded ? "Restore dashboard navigation and search" : "Maximize visible queue rows"}
+          onClick={onToggleWorkspace}>
+          {workspaceExpanded ? "Restore workspace" : "Expand queue"}
+        </Button>}
         <Button ref={trigger} variant="outlined" size="small" sx={controlStyle}
           startIcon={<ViewColumnOutlined />} endIcon={open ? <ExpandLess /> : <ExpandMore />}
           aria-expanded={open} aria-controls={open ? panelId : undefined}
@@ -111,7 +124,7 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
         </Button>
       </Box>
       {open && (
-        <Box id={panelId} component="section" aria-labelledby={`${panelId}-heading`}
+        <Box id={panelId} className="foi-queue-column-settings-panel" component="section" aria-labelledby={`${panelId}-heading`}
           onKeyDown={(event) => {
             if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
           }}
@@ -124,7 +137,7 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
             </Typography>
             <Typography variant="caption" sx={{ color: "#555", display: "block", mt: "2px" }}>
               {canPersist
-                ? "Changes save automatically for this team. Required columns stay visible. Drag a header to move it, or a divider to resize adjacent columns."
+                ? "Changes save automatically for this team. Required columns stay visible. Drag a header to move it, or a divider to resize adjacent columns. Double-click a divider to fit its left column; Alt+Shift+End fits the focused column."
                 : loading ? "Loading saved preferences…" : "Column changes are unavailable until preferences can be loaded."}
             </Typography>
           </Box>

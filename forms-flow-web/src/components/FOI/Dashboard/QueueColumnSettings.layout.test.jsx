@@ -77,3 +77,41 @@ test("offers a separate text wrapping setting without resetting layout or sort",
   fireEvent.click(toggle);
   expect(readability.changeWrapText).toHaveBeenCalledWith(true);
 });
+
+
+test("workspace action preserves the open inline Columns panel and does not save preferences", () => {
+  const onToggle = jest.fn();
+  const preferences = { ...fixture, handleColumnVisibilityChange: jest.fn(), restoreDefaultColumns: jest.fn(), resizeColumn: jest.fn(), moveColumn: jest.fn() };
+  const Harness = () => {
+    const [expanded, setExpanded] = React.useState(false);
+    return <div data-testid="workspace"><QueueColumnSettings columns={columns} preferences={preferences}
+      workspaceExpanded={expanded} workspaceSummary={expanded ? "My requests · Search active" : undefined}
+      onToggleWorkspace={() => { onToggle(); setExpanded((value) => !value); }} /></div>;
+  };
+  render(<Harness />);
+  fireEvent.click(screen.getByRole("button", { name: /columns \(3 of 3\)/i }));
+  const panel = screen.getByRole("region", { name: "Customize columns" });
+  const toggle = screen.getByRole("button", { name: "Expanded queue workspace" });
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect(toggle.textContent).toContain("Expand queue");
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  expect(toggle.textContent).toContain("Restore workspace");
+  expect(screen.getByText("My requests · Search active")).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Customize columns" })).toBe(panel);
+  expect(screen.getByTestId("workspace").contains(panel)).toBe(true);
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect(screen.queryByText("My requests · Search active")).toBeNull();
+  expect(onToggle).toHaveBeenCalledTimes(2);
+  expect(preferences.handleColumnVisibilityChange).not.toHaveBeenCalled();
+  expect(preferences.restoreDefaultColumns).not.toHaveBeenCalled();
+  expect(preferences.resizeColumn).not.toHaveBeenCalled();
+  expect(preferences.moveColumn).not.toHaveBeenCalled();
+});
+
+test("does not offer the workspace action where flex virtualization is unavailable", () => {
+  render(<QueueColumnSettings columns={columns} preferences={fixture} />);
+  expect(screen.queryByRole("button", { name: "Expanded queue workspace" })).toBeNull();
+  expect(screen.getByRole("button", { name: /columns \(3 of 3\)/i })).toBeTruthy();
+});

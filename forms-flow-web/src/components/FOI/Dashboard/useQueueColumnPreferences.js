@@ -58,7 +58,11 @@ export const useQueueColumnPreferences = ({
   const loading = Boolean(supported && (!preferenceState?.isLoaded || loadAttempt?.user === user));
   const canPersist = Boolean(user && supported && !loading && !loadError);
   const saved = canPersist ? getSavedRequestQueueColumnLayout(preferenceState, queueKey) : undefined;
-  const serverModel = useMemo(() => normalizeColumnLayout(columns, saved), [columns, saved]);
+  // A whole-document PUT returns fresh objects even when this layout did not
+  // change. Canonicalize the small, normalized layout (not the entire document)
+  // so unrelated saves and save acknowledgements do not rebuild the grid.
+  const normalizedServerKey = JSON.stringify(normalizeColumnLayout(columns, saved));
+  const serverModel = useMemo(() => JSON.parse(normalizedServerKey), [normalizedServerKey]);
 
   const [edit, setEdit] = useState(null);
   const latestEdit = useRef(null);
@@ -67,7 +71,10 @@ export const useQueueColumnPreferences = ({
     setEdit(null);
   }, [scope]);
   const activeEdit = canPersist && edit?.scope === scope ? edit : null;
-  const columnLayout = activeEdit?.model || serverModel;
+  const layoutKey = JSON.stringify(activeEdit?.model || serverModel);
+  const columnLayout = useMemo(() => JSON.parse(layoutKey), [layoutKey]);
+  const visibilityKey = JSON.stringify(columnLayout.visibility);
+  const columnVisibilityModel = useMemo(() => JSON.parse(visibilityKey), [visibilityKey]);
 
   // Each action derives from the latest optimistic COMPLETE layout, not from
   // a potentially stale render. The service serializes these snapshots with
@@ -176,7 +183,7 @@ export const useQueueColumnPreferences = ({
 
   return {
     supported, canPersist, loading, loadError, retryLoad,
-    columnLayout, columnVisibilityModel: columnLayout.visibility,
+    columnLayout, columnVisibilityModel,
     handleColumnVisibilityChange, resizeColumn, resizeColumns, moveColumn, restoreDefaultColumns,
     isDefault: !Object.keys(getColumnLayoutOverrides(columns, columnLayout)).length &&
       !["visibility", "widths", "order"].some((key) => Object.keys(saved?.[key] || {}).length) && !activeEdit?.saving,
