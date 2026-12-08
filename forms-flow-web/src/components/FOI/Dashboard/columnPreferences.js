@@ -44,3 +44,174 @@ export const getColumnVisibilityOverrides = (columns, model) => {
       .map((column) => [column.field, normalized[column.field]])
   );
 };
+
+// The complete layout uses stable catalog field IDs, including hidden columns.
+// Required visibility is independent of movement and resizing.
+export const isColumnMovable = (column) => Boolean(column && column.disableReorder !== true);
+export const isColumnResizable = (column) => Boolean(column && column.resizable !== false);
+
+export const getColumnWidthLimits = (column) => {
+  const min = Math.max(36, Number.isFinite(column?.minWidth) ? Math.ceil(column.minWidth) : 0);
+  const max = Math.max(min, Math.min(4096, Number.isFinite(column?.maxWidth) ? Math.floor(column.maxWidth) : 4096));
+  return { min, max };
+};
+
+export const clampColumnWidth = (column, width) => {
+  const { min, max } = getColumnWidthLimits(column);
+  return Math.round(Math.max(min, Math.min(max, width)));
+};
+
+export const normalizeColumnLayout = (columns = [], saved = {}) => {
+  const locked = columns.filter((column) => !isColumnMovable(column)).map((column) => column.field);
+  const movable = columns.filter(isColumnMovable).map((column) => column.field);
+  const allowed = new Set(movable);
+  const order = [...locked, ...new Set([
+    ...(Array.isArray(saved?.order) ? saved.order.filter((field) => allowed.has(field)) : []),
+    ...movable
+  ])];
+  const widths = Object.fromEntries(columns.flatMap((column) => {
+    const width = saved?.widths?.[column.field];
+    if (!isColumnResizable(column) || !Number.isFinite(width) || width <= 0) return [];
+    const bounded = clampColumnWidth(column, width);
+    // A fixed-width column at its original width needs no override.
+    if (!column.flex && bounded === (column.width ?? 100)) return [];
+    return [[column.field, bounded]];
+  }));
+  return { visibility: normalizeColumnVisibility(columns, saved?.visibility), order, widths };
+};
+
+export const columnLayoutsEqual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+export const getColumnLayoutOverrides = (columns, layout) => {
+  const normalized = normalizeColumnLayout(columns, layout);
+  const defaults = normalizeColumnLayout(columns);
+  const visibility = getColumnVisibilityOverrides(columns, normalized.visibility);
+  return {
+    ...(Object.keys(visibility).length && { visibility }),
+    ...(!columnLayoutsEqual(normalized.order, defaults.order) && { order: normalized.order }),
+    ...(Object.keys(normalized.widths).length && { widths: normalized.widths })
+  };
+};
+
+// Reorder visible columns within their visible slots. Hidden columns keep their
+// slots and saved widths, so showing one again does not send it to the end.
+export const moveVisibleColumn = (columns, layout, field, target, side) => {
+  const model = normalizeColumnLayout(columns, layout);
+  const movable = new Set(columns.filter(isColumnMovable).map((column) => column.field));
+  if (field === target || !movable.has(field) || !movable.has(target) ||
+      !model.visibility[field] || !model.visibility[target] || !["before", "after"].includes(side)) return model;
+  const visible = model.order.filter((id) => model.visibility[id] && id !== field);
+  const index = visible.indexOf(target);
+  visible.splice(index + (side === "after" ? 1 : 0), 0, field);
+  let i = 0;
+  return { ...model, order: model.order.map((id) => model.visibility[id] ? visible[i++] : id) };
+};
+
+// MUI v5 merges incoming colDefs with previous definitions. Explicitly set
+// width AND flex on every column so restoring defaults clears a fixed override.
+export const getLayoutColumnDefinitions = (columns, layout, preview, viewportWidth) => {
+  const model = normalizeColumnLayout(columns, layout);
+  const byField = new Map(columns.map((column) => [column.field, column]));
+  const definitions = model.order.map((field) => {
+    const column = byField.get(field);
+    const previewWidth = preview?.widths?.[field] ?? (preview?.field === field ? preview.width : undefined);
+    const override = Number.isFinite(previewWidth) && isColumnResizable(column)
+      ? clampColumnWidth(column, previewWidth) : model.widths[field];
+    return { ...column, width: override ?? column.width ?? 100,
+      minWidth: override === undefined ? (column.minWidth ?? 50) : getColumnWidthLimits(column).min,
+      flex: override === undefined ? (column.flex ?? 0) : 0 };
+  });
+  return Number.isFinite(viewportWidth) && viewportWidth > 0
+    ? fitVisibleColumnWidths(definitions, model.visibility, viewportWidth)
+    : definitions;
+};
+
+// Widths are fitted only for the displayed viewport; this never writes user
+// preferences. Fixed preferences stay fixed unless spare space remains after
+// the catalog's flexible columns have been allocated. In that case, grow the
+// rightmost adjustable column(s), preserving a full-width grid.
+export const fitVisibleColumnWidths = (definitions, visibility, viewportWidth) => {
+  const visible = definitions.filter((column) => visibility[column.field]);
+  const widths = new Map();
+  const flexible = [];
+  const limitFor = (column) => {
+    const min = Number.isFinite(column.minWidth) ? Math.ceil(column.minWidth) : 50;
+    const max = getColumnWidthLimits(column).max;
+    return { min, max: Math.max(min, max) };
+  };
+  let fixed = 0;
+  for (const column of visible) {
+    const { min, max } = limitFor(column);
+    if (column.flex > 0) flexible.push({ column, min, max });
+    else {
+      const width = Math.round(Math.max(min, Math.min(max, column.width ?? 100)));
+      widths.set(column.field, width);
+      fixed += width;
+    }
+  }
+  const minimum = flexible.reduce((sum, item) => sum + item.min, 0);
+  const maximum = flexible.reduce((sum, item) => sum + item.max, 0);
+  const space = Math.max(minimum, Math.min(maximum, Math.floor(viewportWidth) - fixed));
+  if (flexible.length) {
+    // Find the common flex unit, respecting explicit min/max constraints.
+    // Bounded binary search also handles a mixture of capped and uncapped
+    // columns without incorrectly freezing competing constraints.
+    let low = 0;
+    let high = Math.max(...flexible.map(({ column, max }) => max / column.flex));
+    for (let i = 0; i < 40; i++) {
+      const unit = (low + high) / 2;
+      const used = flexible.reduce((sum, { column, min, max }) =>
+        sum + Math.max(min, Math.min(max, unit * column.flex)), 0);
+      if (used < space) low = unit;
+      else high = unit;
+    }
+    let remaining = space;
+    const allocated = flexible.map(({ column, min, max }) => {
+      const exact = Math.max(min, Math.min(max, high * column.flex));
+      const width = Math.floor(exact + 1e-7);
+      remaining -= width;
+      widths.set(column.field, width);
+      return { field: column.field, max, fraction: exact - width };
+    });
+    // Distribute rounding pixels deterministically, not on each DOM update.
+    allocated.sort((a, b) => b.fraction - a.fraction);
+    for (const item of allocated) {
+      if (remaining > 0 && widths.get(item.field) < item.max) {
+        widths.set(item.field, widths.get(item.field) + 1);
+        remaining--;
+      }
+    }
+  }
+  let spare = Math.floor(viewportWidth) - [...widths.values()].reduce((sum, width) => sum + width, 0);
+  for (const column of [...visible].reverse()) {
+    if (spare <= 0) break;
+    if (!isColumnResizable(column)) continue;
+    const { max } = limitFor(column);
+    const growth = Math.max(0, Math.min(spare, max - widths.get(column.field)));
+    widths.set(column.field, widths.get(column.field) + growth);
+    spare -= growth;
+  }
+  return definitions.map((column) => widths.has(column.field)
+    ? { ...column, width: widths.get(column.field), flex: 0 }
+    : column);
+};
+
+// The shared divider changes two adjacent widths in a single transaction.
+// Clamp by BOTH columns' limits, so moving the divider cannot shift the rest.
+export const getPairedWidthLimits = (column, neighbor, width, neighborWidth) => {
+  if (!isColumnResizable(column) || !isColumnResizable(neighbor) ||
+      !Number.isFinite(width) || !Number.isFinite(neighborWidth) || width <= 0 || neighborWidth <= 0) return null;
+  const total = Math.round(width + neighborWidth);
+  const first = getColumnWidthLimits(column);
+  const second = getColumnWidthLimits(neighbor);
+  const min = Math.max(first.min, total - second.max);
+  const max = Math.min(first.max, total - second.min);
+  return min <= max ? { min, max, total } : null;
+};
+
+export const getPairedColumnWidths = (column, neighbor, width, neighborWidth, requested) => {
+  const limits = getPairedWidthLimits(column, neighbor, width, neighborWidth);
+  if (!limits || !Number.isFinite(requested)) return null;
+  const next = Math.round(Math.max(limits.min, Math.min(limits.max, requested)));
+  return { [column.field]: next, [neighbor.field]: limits.total - next };
+};

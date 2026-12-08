@@ -25,6 +25,8 @@ import { CustomFooter } from "../CustomFooter"
 import { useQueueColumnPreferences } from "../useQueueColumnPreferences";
 
 import QueueColumnSettings from "../QueueColumnSettings";
+import { useQueueLayoutInteractions } from "../useQueueLayoutInteractions";
+import { useQueueSortPreferences } from "../useQueueSortPreferences";
 
 const Queue = ({ userDetail, tableInfo, isOITeam }) => {
   const dispatch = useDispatch();
@@ -60,7 +62,7 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
 
   const queueParams = useSelector((state) => state.foiRequests.queueParams);
   const rowsState = useSelector((state) => state.foiRequests.queueParams?.rowsState);
-  const sortModel = useSelector((state) => state.foiRequests.queueParams?.sortModel || tableInfo.sort);
+  const legacySortModel = useSelector((state) => state.foiRequests.queueParams?.sortModel || tableInfo.sort);
 
   // let serverSortModel;
 
@@ -68,8 +70,26 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
   const keyword = useSelector((state) => state.foiRequests.queueParams?.keyword);
   const requestFilter = useSelector((state) => state.foiRequests.queueFilter);
 
+  const columns = useMemo(() => {
+    return tableInfo?.columns || [];
+  }, [tableInfo]);
+
+  const queueKey = isOITeam ? undefined : tableInfo?.queueKey;
+  const preferenceState = useSelector((state) => state.userPreferences);
+  const columnPreferences = useQueueColumnPreferences({ columns, queueKey, userDetail, preferenceState, dispatch });
+  const { supported, columnVisibilityModel, handleColumnVisibilityChange, persistPageSize } = columnPreferences;
+  const layoutScope = JSON.stringify([userDetail?.sub ?? userDetail?.preferred_username, queueKey]);
+  const layout = useQueueLayoutInteractions({ columns, preferences: columnPreferences, scope: layoutScope });
+  const sortPreferences = useQueueSortPreferences({
+    columns, defaultSortModel: tableInfo.sort, queueKey, userDetail,
+    preferenceState, canPersist: columnPreferences.canPersist,
+    loading: columnPreferences.loading, dispatch
+  });
+  const sortModel = supported ? sortPreferences.sortModel : legacySortModel;
+
   useEffect(() => {
-    //serverSortModel = updateSortModel(sortModel);
+    // Do not request default-sorted rows before saved sorting is hydrated.
+    if (supported && columnPreferences.loading) return;
     let serverSortModel = updateSortModel(sortModel);
     // page+1 here, because initial page value is 0 for mui-data-grid
     dispatch(
@@ -83,16 +103,8 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
         userDetail?.preferred_username
       )
     );
-  }, [rowsState, sortModel, keyword, requestFilter, isOITeam, userDetail]);
+  }, [rowsState, sortModel, keyword, requestFilter, isOITeam, userDetail, supported, queueKey, columnPreferences.loading]);
 
-  const columns = useMemo(() => {
-    return tableInfo?.columns || [];
-  }, [tableInfo]);
-
-  const queueKey = isOITeam ? undefined : tableInfo?.queueKey;
-  const preferenceState = useSelector((state) => state.userPreferences);
-  const columnPreferences = useQueueColumnPreferences({ columns, queueKey, userDetail, preferenceState, dispatch });
-  const { supported, columnVisibilityModel, handleColumnVisibilityChange, persistPageSize } = columnPreferences;
 
   const rows = useMemo(() => {
     return requestQueue?.data || [];
@@ -182,6 +194,10 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
   }
 
   const handleSortChange = (model) => {
+    if (supported) {
+      sortPreferences.changeSort(model);
+      return;
+    }
     if (model.length === 0) {
       return;
     }
@@ -290,22 +306,29 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
       {supported && (
         <Grid item xs={12}>
           <QueueColumnSettings
-            key={JSON.stringify([userDetail?.sub ?? userDetail?.preferred_username, queueKey])}
+            key={layoutScope}
             columns={columns}
             sortModel={sortModel}
             preferences={columnPreferences}
+            sortPreferences={sortPreferences}
+            sizing={layout.sizing}
+            resizeToWidth={layout.resizeToWidth}
           />
         </Grid>
       )}
-      <Grid item xs={12} style={{ minHeight: 300 }} className={classes.root} onMouseDown={handleRowMouseDown} onAuxClick={handleRowAuxClick}>
+      <Grid item xs={12} ref={layout.gridRef} style={{ minHeight: 300, minWidth: 0 }}
+        className={clsx(classes.root, supported && "foi-queue-layout")}
+        onPointerDownCapture={layout.onPointerDownCapture} onClickCapture={layout.onClickCapture}
+        onKeyDownCapture={layout.onKeyDownCapture}
+        onMouseDown={handleRowMouseDown} onAuxClick={handleRowAuxClick}>
         <DataGrid
           autoHeight
           className="foi-data-grid"
           getRowId={getRowId}
           rows={rows}
-          columns={columns}
+          columns={layout.gridColumns}
           rowHeight={30}
-          headerHeight={50}
+          headerHeight={supported ? 58 : 50}
           rowCount={requestQueue?.meta?.total || 0}
           pageSize={rowsState?.pageSize || 100}
           hideFooterSelectedRowCount={true}
@@ -334,10 +357,10 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
             onColumnVisibilityModelChange: handleColumnVisibilityChange
           })}
           components={{
-            Footer: () => <CustomFooter rowCount={requestQueue?.meta?.total || 0} defaultSortModel={tableInfo?.sort || []} footerFor={"queue"}></CustomFooter>,
+            Footer: () => <CustomFooter rowCount={requestQueue?.meta?.total || 0} defaultSortModel={tableInfo?.sort || []} footerFor={"queue"} preserveSort={supported}></CustomFooter>,
           }}
           sortingOrder={["desc", "asc"]}
-          sortModel={[sortModel[0]]}
+          sortModel={supported ? sortModel : [sortModel[0]]}
           sortingMode={"server"}
           onSortModelChange={(model) => {
             if (model) {
@@ -357,6 +380,10 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
           onRowClick={renderReviewRequest}
           loading={isLoading}
         />
+        {layout.dragGhost && <div aria-hidden="true" className="foi-queue-drag-ghost" style={layout.dragGhost.style}>
+          {layout.dragGhost.label}
+        </div>}
+        {layout.dropIndicator && <div aria-hidden="true" className="foi-queue-drop-indicator" style={layout.dropIndicator} />}
       </Grid>
     </>
   );

@@ -12,6 +12,7 @@ import Refresh from "@mui/icons-material/Refresh";
 import Restore from "@mui/icons-material/Restore";
 import Undo from "@mui/icons-material/Undo";
 import { isColumnHideable, normalizeColumnVisibility } from "./columnPreferences";
+import { QueueColumnLayoutControls } from "./QueueColumnLayoutControls";
 
 const panelId = "foi-queue-column-settings";
 const controlStyle = {
@@ -22,7 +23,7 @@ const labelFor = (column) => column.headerName || column.field;
 
 // Inline disclosure, intentionally outside the grid: expanding it never
 // overlays queue rows, and changes do not recreate the DataGrid.
-const QueueColumnSettings = ({ columns, sortModel, preferences }) => {
+const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences, sizing, resizeToWidth }) => {
   const [open, setOpen] = useState(false);
   const trigger = useRef(null);
   const heading = useRef(null);
@@ -63,21 +64,30 @@ const QueueColumnSettings = ({ columns, sortModel, preferences }) => {
         {!loading && loadError && (
           <>
             <Typography role="alert" variant="body2" sx={{ color: "#805719" }}>
-              Unable to load preferences. Using team defaults; page size changes are temporary.
+              Unable to load preferences. Using team defaults; page size and sorting changes are temporary.
             </Typography>
             <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Refresh />} onClick={retryLoad}>
               Retry
             </Button>
           </>
         )}
-        {canPersist && (saving || pageSizeSaving) && <Typography role="status" variant="body2">Saving preferences…</Typography>}
-        {canPersist && saved && !saving && !pageSizeSaving && !saveError && !pageSizeSaveError && (
+        {canPersist && (saving || pageSizeSaving || sortPreferences?.sortSaving) && <Typography role="status" variant="body2">Saving preferences…</Typography>}
+        {canPersist && saved && !saving && !pageSizeSaving && !saveError && !pageSizeSaveError && !sortPreferences?.sortSaving && !sortPreferences?.sortSaveError && (
           <Typography role="status" variant="body2" sx={{ color: "#2e6b43" }}>Columns saved</Typography>
         )}
         {canPersist && saveError && (
           <>
             <Typography role="alert" variant="body2" sx={{ color: "#a12622" }}>Columns could not be saved. Last saved layout restored.</Typography>
             <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Refresh />} onClick={retrySave}>Retry save</Button>
+          </>
+        )}
+        {canPersist && sortPreferences?.sortSaved && !saving && !pageSizeSaving && !sortPreferences.sortSaving && !saveError && !pageSizeSaveError && !sortPreferences.sortSaveError && (
+          <Typography role="status" variant="body2" sx={{ color: "#2e6b43" }}>Sorting saved</Typography>
+        )}
+        {canPersist && sortPreferences?.sortSaveError && (
+          <>
+            <Typography role="alert" variant="body2" sx={{ color: "#a12622" }}>Sorting could not be saved. Last saved sorting restored.</Typography>
+            <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Refresh />} onClick={sortPreferences.retrySortSave}>Retry sorting</Button>
           </>
         )}
         {canPersist && pageSizeSaveError && (
@@ -107,7 +117,7 @@ const QueueColumnSettings = ({ columns, sortModel, preferences }) => {
             </Typography>
             <Typography variant="caption" sx={{ color: "#555", display: "block", mt: "2px" }}>
               {canPersist
-                ? "Changes save automatically for this team. Required columns always remain visible."
+                ? "Changes save automatically for this team. Required columns stay visible. Drag a header to move it, or a divider to resize adjacent columns."
                 : loading ? "Loading saved preferences…" : "Column changes are unavailable until preferences can be loaded."}
             </Typography>
           </Box>
@@ -133,6 +143,8 @@ const QueueColumnSettings = ({ columns, sortModel, preferences }) => {
               );
             })}
           </Box>
+          {preferences.columnLayout && <QueueColumnLayoutControls columns={columns} preferences={preferences}
+            sizing={sizing} resizeToWidth={resizeToWidth} />}
           <Box sx={{ borderTop: "1px solid #d5dde8", display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px 16px" }}
             style={{ marginTop: "8px", paddingTop: "10px" }}>
             <Box sx={{ display: "flex", alignItems: "center", gap: "8px 20px", flexWrap: "wrap" }}>
@@ -142,11 +154,15 @@ const QueueColumnSettings = ({ columns, sortModel, preferences }) => {
               </Box>
               <Box role="group" aria-label="Restore column defaults" sx={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
                 <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Restore />}
-                  title="Restore this team's default columns only; rows per page is unchanged."
+                  title="Restore this team's default visibility, order and widths; sorting and rows per page are unchanged."
                   disabled={!canPersist || isDefault || saving} onClick={restoreDefaultColumns}>
                   Reset columns
                 </Button>
                 {canUndoReset && <Button size="small" sx={controlStyle} disabled={!canPersist || saving} startIcon={<Undo />} onClick={undoReset}>Undo reset</Button>}
+                {sortPreferences && <Button size="small" sx={controlStyle}
+                  title="Restore this team's default sort without changing the layout or rows per page."
+                  disabled={!canPersist || sortPreferences.isDefaultSort || sortPreferences.sortSaving}
+                  onClick={sortPreferences.restoreDefaultSorting}>Reset sorting</Button>}
               </Box>
             </Box>
             <Button size="small" variant="contained" disableElevation

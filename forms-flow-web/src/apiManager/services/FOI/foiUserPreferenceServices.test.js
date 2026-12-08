@@ -1,4 +1,8 @@
 import {
+  buildQueueColumnLayoutPreferenceDocument, getSavedRequestQueueColumnLayout, saveRequestQueueColumnLayout,
+  getSavedRequestQueueSortModel, buildQueueSortPreferenceDocument, saveRequestQueueSortModel
+} from "./foiUserPreferenceServices";
+import {
   httpGETRequest,
   httpPUTRequest
 } from "../../httpRequestHandler";
@@ -622,4 +626,99 @@ describe("server-backed request queue column preferences", () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+});
+
+describe("complete column layouts", () => {
+  const initial = {
+    schemaVersion: 1,
+    preferences: { other: true, requestQueue: { pageSize: 20, columnLayouts: {
+      intake: { visibility: { a: false }, future: "keep" }, flex: { widths: { b: 130 } }
+    } } }, isLoaded: true, loadError: false
+  };
+  test("replaces known layout fields while preserving unknowns, other queues and page size", () => {
+    const layout = { visibility: { b: true }, widths: { b: 240 }, order: ["b", "a"] };
+    const saved = buildQueueColumnLayoutPreferenceDocument(initial, "intake", layout);
+    expect(getSavedRequestQueueColumnLayout(saved, "intake")).toEqual({ ...layout, future: "keep" });
+    expect(saved.preferences.requestQueue.columnLayouts.flex).toEqual({ widths: { b: 130 } });
+    expect(saved.preferences.requestQueue.pageSize).toBe(20);
+    expect(saved.preferences.other).toBe(true);
+    const reset = buildQueueColumnLayoutPreferenceDocument(saved, "intake", null);
+    expect(getSavedRequestQueueColumnLayout(reset, "intake")).toEqual({ future: "keep" });
+    expect(initial.preferences.requestQueue.columnLayouts.intake.visibility).toEqual({ a: false });
+  });
+  test("rejects malformed layout structures without sending a PUT", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const getState = () => ({ userPreferences: initial });
+      expect(await saveRequestQueueColumnLayout("intake", { order: "a" })(jest.fn(), getState)).toBeNull();
+      expect(await saveRequestQueueColumnLayout("intake", undefined)(jest.fn(), getState)).toBeNull();
+      expect(httpPUTRequest).not.toHaveBeenCalled();
+      expect(() => buildQueueColumnLayoutPreferenceDocument(initial, "oi", {})).toThrow();
+    } finally { warn.mockRestore(); }
+  });
+  test("serializes layout and page-size saves and snapshots pending edits", async () => {
+    let current = initial;
+    const dispatch = jest.fn((action) => {
+      if (action.type === USER_PREFERENCES_SET) current = { ...current, ...action.payload };
+    });
+    const getState = () => ({ userPreferences: current });
+    httpPUTRequest.mockReset();
+    httpPUTRequest.mockImplementation((_url, data) => Promise.resolve({ data }));
+    const model = { visibility: { a: false }, widths: { b: 230 }, order: ["b", "a"] };
+    const save = saveRequestQueueColumnLayout("intake", model)(dispatch, getState);
+    model.widths.b = 999;
+    model.order.reverse();
+    const page = saveRequestQueuePageSize(50)(dispatch, getState);
+    await Promise.all([save, page]);
+    expect(httpPUTRequest).toHaveBeenCalledTimes(2);
+    expect(current.preferences.requestQueue.pageSize).toBe(50);
+    expect(getSavedRequestQueueColumnLayout(current, "intake")).toEqual({ visibility: { a: false }, widths: { b: 230 }, order: ["b", "a"], future: "keep" });
+  });
+});
+
+describe("independent queue sort preferences", () => {
+  const sort = [{ field: "applicantName", sort: "desc" }];
+  const original = () => ({ schemaVersion: 1, isLoaded: true, loadError: false,
+    preferences: { other: true, requestQueue: { pageSize: 20, columnLayouts: {
+      intake: { visibility: { cfrduedate: false }, widths: { applicantName: 200 }, order: ["flags", "applicantName"] },
+      flex: { sortModel: [{ field: "receivedDate", sort: "asc" }] }
+    } } } });
+  test("sort save and reset preserve layout, page size and other queues", () => {
+    const current = original();
+    const saved = buildQueueSortPreferenceDocument(current, "intake", sort);
+    expect(getSavedRequestQueueSortModel(saved, "intake")).toEqual(sort);
+    expect(getSavedRequestQueueColumnLayout(saved, "intake")).toEqual({ ...current.preferences.requestQueue.columnLayouts.intake, sortModel: sort });
+    expect(buildQueueSortPreferenceDocument(saved, "intake", null)).toEqual(normalizeUserPreferenceDocument(current));
+    expect(getSavedRequestQueueSortModel(current, "intake")).toBeUndefined();
+  });
+  test("layout reset preserves sorting and sort-only reset removes an empty layout", () => {
+    const saved = buildQueueSortPreferenceDocument(original(), "intake", sort);
+    const reset = buildQueueColumnLayoutPreferenceDocument(saved, "intake", null);
+    expect(getSavedRequestQueueColumnLayout(reset, "intake")).toEqual({ sortModel: sort });
+    expect(getSavedRequestQueueColumnLayout(buildQueueSortPreferenceDocument(reset, "intake", null), "intake")).toBeUndefined();
+  });
+  test.each([undefined, [], [{ field: "a", sort: "bad" }], [{ field: "", sort: "asc" }], [{ field: "a", sort: "asc" }, { field: "b", sort: "asc" }]])("rejects invalid sort %p", (model) => {
+    expect(() => buildQueueSortPreferenceDocument(original(), "intake", model)).toThrow();
+    expect(() => buildQueueSortPreferenceDocument(original(), "oi", sort)).toThrow();
+  });
+  test("interleaves sort, layout, page size and reset with the same write queue", async () => {
+    let state = { userPreferences: original(), user: { userDetail: { sub: "analyst" } } };
+    const dispatch = jest.fn((action) => {
+      if (action.type === USER_PREFERENCES_SET) state = { ...state, userPreferences: { ...state.userPreferences, ...action.payload } };
+    });
+    const getState = () => state;
+    httpPUTRequest.mockReset();
+    httpPUTRequest.mockImplementation((_url, data) => Promise.resolve({ data }));
+    const model = [{ field: "applicantName", sort: "desc" }];
+    const first = saveRequestQueueSortModel("intake", model)(dispatch, getState);
+    model[0].sort = "asc";
+    const second = saveRequestQueueColumnLayout("intake", { widths: { applicantName: 230 } })(dispatch, getState);
+    const third = saveRequestQueuePageSize(50)(dispatch, getState);
+    const fourth = saveRequestQueueSortModel("flex", null)(dispatch, getState);
+    await Promise.all([first, second, third, fourth]);
+    expect(httpPUTRequest).toHaveBeenCalledTimes(4);
+    expect(state.userPreferences.preferences.requestQueue).toEqual({ pageSize: 50, columnLayouts: {
+      intake: { widths: { applicantName: 230 }, sortModel: sort }
+    } });
+  });
 });

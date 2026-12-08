@@ -143,6 +143,42 @@ export const buildQueueColumnVisibilityPreferenceDocument = (
 };
 
 
+// A layout edit replaces only the three known layout properties for one queue.
+// Other queue settings and future properties survive the whole-document PUT.
+export const getSavedRequestQueueColumnLayout = (document, queueKey) => {
+  if (!isRequestQueueColumnLayoutKey(queueKey)) return undefined;
+  const layout = document?.preferences?.requestQueue?.columnLayouts?.[queueKey];
+  return layout && asRecord(layout) === layout ? layout : undefined;
+};
+
+export const buildQueueColumnLayoutPreferenceDocument = (currentDocument, queueKey, overrides) => {
+  if (!isRequestQueueColumnLayoutKey(queueKey)) throw new Error("Unsupported request queue layout key");
+  if (overrides !== null && (asRecord(overrides) !== overrides ||
+      (overrides.visibility !== undefined && asRecord(overrides.visibility) !== overrides.visibility) ||
+      (overrides.widths !== undefined && asRecord(overrides.widths) !== overrides.widths) ||
+      (overrides.order !== undefined && !Array.isArray(overrides.order)))) {
+    throw new Error("Invalid column layout overrides");
+  }
+  const normalized = normalizeUserPreferenceDocument(currentDocument);
+  const requestQueue = { ...normalized.preferences.requestQueue };
+  const layouts = { ...asRecord(requestQueue.columnLayouts) };
+  const layout = { ...asRecord(layouts[queueKey]) };
+  delete layout.visibility;
+  delete layout.widths;
+  delete layout.order;
+  const visibility = Object.fromEntries(Object.entries(overrides?.visibility || {}).filter(([, value]) => typeof value === "boolean"));
+  const widths = Object.fromEntries(Object.entries(overrides?.widths || {}).filter(([, value]) => Number.isFinite(value) && value > 0));
+  const order = [...new Set((overrides?.order || []).filter((field) => typeof field === "string" && field.length))];
+  if (Object.keys(visibility).length) layout.visibility = visibility;
+  if (Object.keys(widths).length) layout.widths = widths;
+  if (order.length) layout.order = order;
+  if (Object.keys(layout).length) layouts[queueKey] = layout;
+  else delete layouts[queueKey];
+  if (Object.keys(layouts).length) requestQueue.columnLayouts = layouts;
+  else delete requestQueue.columnLayouts;
+  return { ...normalized, preferences: { ...normalized.preferences, requestQueue } };
+};
+
 export const fetchUserPreferences = ({ reload = false, expectedUser } = {}) => {
   return (dispatch, getState) => {
     const sameUser = () => !reload || preferenceUser(getState()) === expectedUser;
@@ -278,4 +314,48 @@ export const saveRequestQueueColumnVisibility = (queueKey, visibility) => {
   return enqueuePreferenceSave((document) =>
     buildQueueColumnVisibilityPreferenceDocument(document, queueKey, snapshot)
   );
+};
+
+export const saveRequestQueueColumnLayout = (queueKey, overrides) => {
+  // Snapshot the edit before it enters the same queue as page-size changes.
+  const snapshot = overrides && asRecord(overrides) === overrides
+    ? {
+      ...overrides,
+      ...(asRecord(overrides.visibility) === overrides.visibility && { visibility: { ...overrides.visibility } }),
+      ...(asRecord(overrides.widths) === overrides.widths && { widths: { ...overrides.widths } }),
+      ...(Array.isArray(overrides.order) && { order: [...overrides.order] })
+    } : overrides;
+  return enqueuePreferenceSave((document) => buildQueueColumnLayoutPreferenceDocument(document, queueKey, snapshot));
+};
+
+// Independent sort setting: layout reset/undo and page-size changes leave it
+// untouched. Only an explicit reset removes the saved sort.
+export const getSavedRequestQueueSortModel = (document, queueKey) => {
+  if (!isRequestQueueColumnLayoutKey(queueKey)) return undefined;
+  return asRecord(document?.preferences?.requestQueue?.columnLayouts?.[queueKey]).sortModel;
+};
+
+export const buildQueueSortPreferenceDocument = (currentDocument, queueKey, sortModel) => {
+  if (!isRequestQueueColumnLayoutKey(queueKey)) throw new Error("Unsupported request queue layout key");
+  if (sortModel !== null && (!Array.isArray(sortModel) || sortModel.length !== 1 ||
+      typeof sortModel[0]?.field !== "string" || !sortModel[0].field.trim() ||
+      !["asc", "desc"].includes(sortModel[0].sort))) {
+    throw new Error("Sort model must contain one field and direction, or null");
+  }
+  const normalized = normalizeUserPreferenceDocument(currentDocument);
+  const requestQueue = { ...normalized.preferences.requestQueue };
+  const layouts = { ...asRecord(requestQueue.columnLayouts) };
+  const layout = { ...asRecord(layouts[queueKey]) };
+  if (sortModel === null) delete layout.sortModel;
+  else layout.sortModel = [{ field: sortModel[0].field, sort: sortModel[0].sort }];
+  if (Object.keys(layout).length) layouts[queueKey] = layout;
+  else delete layouts[queueKey];
+  if (Object.keys(layouts).length) requestQueue.columnLayouts = layouts;
+  else delete requestQueue.columnLayouts;
+  return { ...normalized, preferences: { ...normalized.preferences, requestQueue } };
+};
+
+export const saveRequestQueueSortModel = (queueKey, sortModel) => {
+  const snapshot = Array.isArray(sortModel) ? sortModel.map((item) => item && { ...item }) : sortModel;
+  return enqueuePreferenceSave((document) => buildQueueSortPreferenceDocument(document, queueKey, snapshot));
 };

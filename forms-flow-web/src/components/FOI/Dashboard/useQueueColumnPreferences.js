@@ -1,15 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  getDefaultColumnVisibility,
-  getColumnVisibilityOverrides,
-  isDefaultColumnVisibility,
-  normalizeColumnVisibility
+  normalizeColumnLayout, getColumnLayoutOverrides, columnLayoutsEqual,
+  isColumnResizable, clampColumnWidth, moveVisibleColumn
 } from "./columnPreferences";
 import {
-  getSavedRequestQueueColumnVisibility,
+  getSavedRequestQueueColumnLayout,
   isRequestQueueColumnLayoutKey,
   reloadUserPreferences,
-  saveRequestQueueColumnVisibility,
+  saveRequestQueueColumnLayout,
   saveRequestQueuePageSize
 } from "../../../apiManager/services/FOI/foiUserPreferenceServices";
 
@@ -59,12 +57,9 @@ export const useQueueColumnPreferences = ({
 
   const loading = Boolean(supported && (!preferenceState?.isLoaded || loadAttempt?.user === user));
   const canPersist = Boolean(user && supported && !loading && !loadError);
-  const saved = canPersist
-    ? getSavedRequestQueueColumnVisibility(preferenceState, queueKey)
-    : undefined;
-  const serverModel = useMemo(
-    () => normalizeColumnVisibility(columns, saved), [columns, saved]
-  );
+  const saved = canPersist ? getSavedRequestQueueColumnLayout(preferenceState, queueKey) : undefined;
+  const serverModel = useMemo(() => normalizeColumnLayout(columns, saved), [columns, saved]);
+
   const [edit, setEdit] = useState(null);
   const latestEdit = useRef(null);
   useEffect(() => {
@@ -72,46 +67,69 @@ export const useQueueColumnPreferences = ({
     setEdit(null);
   }, [scope]);
   const activeEdit = canPersist && edit?.scope === scope ? edit : null;
-  const columnVisibilityModel = activeEdit?.model || serverModel;
+  const columnLayout = activeEdit?.model || serverModel;
 
-  const persist = useCallback((model, { restore = false, undoModel, force = false } = {}) => {
-    if (!canPersist) return;
-    const nextModel = normalizeColumnVisibility(columns, model);
+  // Each action derives from the latest optimistic COMPLETE layout, not from
+  // a potentially stale render. The service serializes these snapshots with
+  // page size and reloads. A failed last save restores the server model.
+  const persist = useCallback((update, { restore = false, rememberUndo = false, undoModel, force = false } = {}) => {
+    if (!canPersist || currentScope.current !== scope || !mounted.current) return;
     const current = latestEdit.current?.scope === scope
       ? latestEdit.current.model || serverModel : serverModel;
-    if (!force && !restore && columns.every((column) =>
-      nextModel[column.field] === current[column.field]
-    )) return;
-
-    const operation = { scope, model: nextModel, saving: true, restore, undoModel };
+    const nextModel = normalizeColumnLayout(columns, update(current));
+    if (!force && !restore && columnLayoutsEqual(nextModel, current)) return;
+    const previous = rememberUndo ? current : undoModel;
+    const operation = { scope, model: nextModel, saving: true, restore, undoModel: previous };
     latestEdit.current = operation;
     setEdit(operation);
-    const overrides = restore ? null : getColumnVisibilityOverrides(columns, nextModel);
+    const overrides = restore ? null : getColumnLayoutOverrides(columns, nextModel);
     const settle = (savedDocument) => {
       if (latestEdit.current !== operation) return;
       const settled = savedDocument
-        ? { scope, saved: true, undoModel }
-        : { scope, error: true, failedModel: nextModel, restore, undoModel };
+        ? { scope, saved: true, undoModel: previous }
+        : { scope, error: true, failedModel: nextModel, restore, undoModel: previous };
       latestEdit.current = settled;
       if (mounted.current && currentScope.current === scope) setEdit(settled);
     };
     try {
-      Promise.resolve(dispatch(saveRequestQueueColumnVisibility(queueKey, overrides)))
+      Promise.resolve(dispatch(saveRequestQueueColumnLayout(queueKey, overrides)))
         .then(settle, () => settle(null));
     } catch (_) { settle(null); }
   }, [canPersist, columns, dispatch, queueKey, scope, serverModel]);
 
-  const handleColumnVisibilityChange = useCallback((model) => persist(model), [persist]);
+  const handleColumnVisibilityChange = useCallback((model) => persist((current) => ({ ...current, visibility: model })), [persist]);
+  // A divider changes both columns atomically. The existing serialized full
+  // document PUT and optimistic rollback handle the pair as one edit.
+  const resizeColumns = useCallback((changes) => {
+    const entries = Object.entries(changes || {});
+    if (!entries.length || entries.some(([field, width]) => {
+      const column = columns.find((item) => item.field === field);
+      return !isColumnResizable(column) || (width !== null && !Number.isFinite(width));
+    })) return;
+    persist((current) => {
+      const widths = { ...current.widths };
+      for (const [field, width] of entries) {
+        const column = columns.find((item) => item.field === field);
+        if (width === null) delete widths[field];
+        else widths[field] = clampColumnWidth(column, width);
+      }
+      return { ...current, widths };
+    });
+  }, [columns, persist]);
+  const resizeColumn = useCallback((field, width) => resizeColumns({ [field]: width }), [resizeColumns]);
+  const moveColumn = useCallback((field, target, side) => {
+    persist((current) => moveVisibleColumn(columns, current, field, target, side));
+  }, [columns, persist]);
   const restoreDefaultColumns = useCallback(() => {
-    persist(getDefaultColumnVisibility(columns), { restore: true, undoModel: columnVisibilityModel });
-  }, [columns, columnVisibilityModel, persist]);
+    persist(() => normalizeColumnLayout(columns), { restore: true, rememberUndo: true });
+  }, [columns, persist]);
   const retrySave = useCallback(() => {
-    if (activeEdit?.error) persist(activeEdit.failedModel, {
+    if (activeEdit?.error) persist(() => activeEdit.failedModel, {
       restore: activeEdit.restore, undoModel: activeEdit.undoModel, force: true
     });
   }, [activeEdit, persist]);
   const undoReset = useCallback(() => {
-    if (activeEdit && !activeEdit.saving && !activeEdit.error && activeEdit.undoModel) persist(activeEdit.undoModel, { force: true });
+    if (activeEdit && !activeEdit.saving && !activeEdit.error && activeEdit.undoModel) persist(() => activeEdit.undoModel, { force: true });
   }, [activeEdit, persist]);
   useEffect(() => {
     if (!activeEdit?.saved) return;
@@ -158,9 +176,10 @@ export const useQueueColumnPreferences = ({
 
   return {
     supported, canPersist, loading, loadError, retryLoad,
-    columnVisibilityModel, handleColumnVisibilityChange, restoreDefaultColumns,
-    isDefault: isDefaultColumnVisibility(columns, columnVisibilityModel) &&
-      !Object.keys(saved && typeof saved === "object" ? saved : {}).length && !activeEdit?.saving,
+    columnLayout, columnVisibilityModel: columnLayout.visibility,
+    handleColumnVisibilityChange, resizeColumn, resizeColumns, moveColumn, restoreDefaultColumns,
+    isDefault: !Object.keys(getColumnLayoutOverrides(columns, columnLayout)).length &&
+      !["visibility", "widths", "order"].some((key) => Object.keys(saved?.[key] || {}).length) && !activeEdit?.saving,
     saving: Boolean(activeEdit?.saving), saved: Boolean(activeEdit?.saved),
     saveError: Boolean(activeEdit?.error), retrySave,
     canUndoReset: Boolean(activeEdit && !activeEdit.saving && !activeEdit.error && activeEdit.undoModel),

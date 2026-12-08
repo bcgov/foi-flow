@@ -1,0 +1,74 @@
+// Scoped to the three IAO request queues participating in IMP-02.
+.foi-queue-layout {
+  .MuiDataGrid-columnHeader {
+    padding-left: 4px !important;
+    padding-right: 5px !important;
+  }
+  .MuiDataGrid-columnHeaderTitleContainer,
+  .MuiDataGrid-columnHeaderTitleContainerContent {
+    min-width: 0;
+    overflow: hidden;
+  }
+  .MuiDataGrid-columnHeaderTitle,
+  .foi-layout-title {
+    min-width: 0;
+    max-width: 100%;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.2;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  .foi-layout-movable {
+    cursor: grab;
+    user-select: none;
+    touch-action: pan-y;
+    &:active { cursor: grabbing; }
+  }
+  .foi-layout-resizable .MuiDataGrid-columnSeparator {
+    cursor: col-resize !important;
+    opacity: 1 !important;
+    touch-action: none;
+    pointer-events: auto;
+    .MuiDataGrid-iconSeparator {
+      visibility: visible;
+      color: #9ba9b8;
+    }
+    &:hover .MuiDataGrid-iconSeparator { color: #003366; }
+  }
+  .foi-layout-outer-edge .MuiDataGrid-columnSeparator {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .foi-queue-drag-ghost {
+    position: fixed;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    padding: 6px 10px;
+    border: 1px solid #38598a;
+    border-radius: 4px;
+    background: rgba(245, 249, 255, 0.94);
+    box-shadow: 0 4px 12px rgba(0, 35, 70, 0.18);
+    color: #003366;
+    font-weight: 600;
+    line-height: 1.2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    z-index: 11;
+    pointer-events: none;
+    user-select: none;
+  }
+  .foi-queue-drop-indicator {
+    position: fixed;
+    width: 3px;
+    transform: translateX(-1px);
+    background: #38598a;
+    box-shadow: 0 0 0 1px white;
+    z-index: 12;
+    pointer-events: none;
+  }
+}
