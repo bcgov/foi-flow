@@ -3,13 +3,10 @@ import {
   getDaysLeft,
   getReceivedDate,
   // onBehalfFullName,
-  displayIcon,
-  displayHeaderIcon,
   displayQueueFlagIcons,
   cellTooltipRender,
   selectedMinTooltipRender,
   pagecountcellTooltipRender,
-  calculateFromClosed,
 } from "../utils";
 import {
   isProcessingTeam,
@@ -84,7 +81,7 @@ const ProcessingTeamColumns = [
     headerName: "APPLICANT NAME",
     headerAlign: "left",
     valueGetter: (params) =>
-      params.row.requestType == "proactive disclosure"
+      params.row.requestType === "proactive disclosure"
         ? null
         : getFullName(params.row.firstName, params.row.lastName),
     width: 180,
@@ -108,7 +105,7 @@ const ProcessingTeamColumns = [
     headerName: "CATEGORY",
     headerAlign: "left",
     valueGetter: (params) =>
-      params.row.requestType == "proactive disclosure"
+      params.row.requestType === "proactive disclosure"
         ? params.row.proactivedisclosurecategory
         : params.row.applicantcategory,
     flex: 1,
@@ -207,7 +204,7 @@ const IntakeTeamColumns = [
     headerName: "APPLICANT NAME",
     headerAlign: "left",
     valueGetter: (params) =>
-      params.row.requestType == "proactive disclosure"
+      params.row.requestType === "proactive disclosure"
         ? null :
         getFullName(params.row.firstName, params.row.lastName),
     width: 180,
@@ -228,7 +225,7 @@ const IntakeTeamColumns = [
     headerName: "CATEGORY",
     headerAlign: "left",
     valueGetter: (params) =>
-      params.row.requestType == "proactive disclosure"
+      params.row.requestType === "proactive disclosure"
         ? params.row.proactivedisclosurecategory
         : params.row.applicantcategory,
     flex: 1,
@@ -293,7 +290,7 @@ const FlexTeamColumns = [
     headerName: "APPLICANT NAME",
     headerAlign: "left",
     valueGetter: (params) =>
-      params.row.requestType == "proactive disclosure"
+      params.row.requestType === "proactive disclosure"
         ? "N/A" :
         getFullName(params.row.firstName, params.row.lastName),
     width: 180,
@@ -303,7 +300,7 @@ const FlexTeamColumns = [
     headerName: "CATEGORY",
     headerAlign: "left",
     valueGetter: (params) =>
-      params.row.requestType == "proactive disclosure"
+      params.row.requestType === "proactive disclosure"
         ? params.row.proactivedisclosurecategory
         : params.row.applicantcategory,
     flex: 1,
@@ -360,7 +357,7 @@ const OITeamColumns = [
     hideable: false,
     minWidth: 160,
     headerAlign: "left",
-    valueGetter: (params) => params.row.requestType == "PD" && !params.row.axisRequestId ?
+    valueGetter: (params) => params.row.requestType === "PD" && !params.row.axisRequestId ?
       params.row.idNumber : params.row.axisRequestId
   },
   {
@@ -376,7 +373,7 @@ const OITeamColumns = [
     filterable: false,
     flex: 1,
     headerAlign: "left",
-    valueGetter: (params) => (params.row.requestType == "PD" || params.row.requestType == "proactive disclosure") ?
+    valueGetter: (params) => (params.row.requestType === "PD" || params.row.requestType === "proactive disclosure") ?
       params.row.reportperiod : null
   },
   {
@@ -416,7 +413,7 @@ const OITeamColumns = [
     headerName: "CATEGORY",
     flex: 1,
     headerAlign: "left",
-    valueGetter: (params) => params.row.requestType == "PD" ?
+    valueGetter: (params) => params.row.requestType === "PD" ?
       params.row.proactivedisclosurecategory : params.row.applicantType
   },
 ];

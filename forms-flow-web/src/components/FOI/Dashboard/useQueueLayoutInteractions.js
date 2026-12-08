@@ -220,7 +220,7 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope }) => {
 
   const sizing = useMemo(() => {
     if (!preferences.supported || !preferences.canPersist) return {};
-    const state = { columns, preferences, baseDefinitions };
+    const state = { columns, preferences: { columnLayout: preferences.columnLayout }, baseDefinitions };
     return Object.fromEntries(columns.flatMap((column) => {
       // The same fitted definitions are passed to MUI; no DOM measurements
       // are necessary for offscreen columns in the settings panel.

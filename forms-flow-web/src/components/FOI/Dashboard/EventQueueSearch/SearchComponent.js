@@ -17,8 +17,6 @@ import { addYears } from "../utils";
 import { makeStyles } from "@material-ui/core/styles";
 
 const DEFAULT_PAGE_SIZE = 100;
-const ITEM_HEIGHT = 48;
-const ITEM_PADDING_TOP = 8;
 
 const useStyles = makeStyles((_theme) => ({
   search: {

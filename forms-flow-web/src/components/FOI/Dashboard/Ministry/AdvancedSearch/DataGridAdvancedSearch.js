@@ -1,11 +1,11 @@
-import React, { useEffect, useContext } from "react";
+import React, { useContext } from "react";
+import { useSearchResultQuery } from "../../useSearchResultQuery";
 import QueueSearchResultsGrid from "../../QueueSearchResultsGrid";
 import "../../dashboard.scss";
 import useStyles from "../../CustomStyle";
 import Loading from "../../../../../containers/Loading";
 import Grid from "@mui/material/Grid";
 import {
-  updateSortModel,
   getLDD,
   getRecordsDue,
   LightTooltip,
@@ -45,18 +45,9 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
   ];
   const [sortModel, setSortModel] = React.useState(advancedSearchParams?.sort || defaultSortModel);
 
-  useEffect(() => {
-    if (searchResults) {
-      setSearchLoading(true);
-      // page+1 here, because initial page value is 0 for mui-data-grid
-      handleUpdateSearchFilter({
-        page: rowsState.page + 1,
-        size: rowsState.pageSize,
-        sort: updateSortModel(sortModel),
-        userId: userDetail.preferred_username,
-      });
-    }
-  }, [rowsState, sortModel]);
+  useSearchResultQuery({ rowsState, sortModel, hasResults: Boolean(searchResults),
+    updateSearch: handleUpdateSearchFilter, setLoading: setSearchLoading,
+    userId: userDetail.preferred_username });
 
   const hyperlinkTooltipRenderCellforMinistry = (params) => {    
     let link;

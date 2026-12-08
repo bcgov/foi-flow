@@ -313,7 +313,7 @@ test("edge scrolling is directional, bounded and inactive outside its edge zones
   expect(edgeScrollDelta(590, 0, 600, 0, 0)).toBe(0);
 });
 
-test("stationary pointer near the edge keeps scrolling until cancellation without saving", () => {
+test("stationary pointer near the edge keeps scrolling until cancellation without saving", async () => {
   const { preferences } = mount();
   const scroller = makeOverflow();
   pointer(screen.getByTestId("header-a"), "pointerdown", 280);
@@ -329,9 +329,11 @@ test("stationary pointer near the edge keeps scrolling until cancellation withou
   act(() => frame(50)); // A queued callback cannot act after cancellation.
   expect(scroller.scrollLeft).toBe(stopped);
   expect(preferences.moveColumn).not.toHaveBeenCalled();
+  // Deliver the real jsdom MutationObserver notification within act.
+  await act(async () => { await Promise.resolve(); });
 });
 
-test("reorder auto-scroll stops on drop; resize never scrolls", () => {
+test("reorder auto-scroll stops on drop; resize never scrolls", async () => {
   const { preferences } = mount();
   const scroller = makeOverflow();
   pointer(screen.getByTestId("separator-a"), "pointerdown", 359);
@@ -349,6 +351,8 @@ test("reorder auto-scroll stops on drop; resize never scrolls", () => {
   const stopped = scroller.scrollLeft;
   act(() => frame(50));
   expect(scroller.scrollLeft).toBe(stopped);
+  // Deliver the real jsdom MutationObserver notification within act.
+  await act(async () => { await Promise.resolve(); });
 });
 
 

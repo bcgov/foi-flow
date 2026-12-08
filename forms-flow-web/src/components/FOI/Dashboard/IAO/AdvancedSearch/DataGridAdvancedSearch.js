@@ -1,4 +1,5 @@
-import React, { useEffect, useContext, useState } from "react";
+import React, { useContext, useState } from "react";
+import { useSearchResultQuery } from "../../useSearchResultQuery";
 import QueueSearchResultsGrid from "../../QueueSearchResultsGrid";
 import "../../dashboard.scss";
 import useStyles from "../../CustomStyle";
@@ -6,7 +7,6 @@ import { useSelector, useDispatch } from "react-redux";
 import Loading from "../../../../../containers/Loading";
 import Grid from "@mui/material/Grid";
 import {
-  updateSortModel,
   getFullName,
   getDaysLeft,
   getReceivedDate,
@@ -15,7 +15,6 @@ import {
   displayQueueFlagIcons,
   pagecountcellTooltipRender,
   getIDNumber,
-  getOIReceivedDate,
   getOIApplicantCategory,
   selectedMinTooltipRender
 } from "../../utils";
@@ -53,9 +52,7 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
     handleUpdateHistoricSearchFilter,
     searchHistoricalSearchResults,
     searchHistoricalDataLoading,
-    queryHistoricalData,
     setHistoricalSearchLoading,
-    historicalSearchComponentLoading,
     historicSearchParams,
 
 
@@ -479,7 +476,7 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
       filterable: false,
       flex: 1,
       headerAlign: "left",
-      valueGetter: (params) => (params.row.requestType == "PD" || params.row.requestType == "proactive disclosure") ?
+      valueGetter: (params) => (params.row.requestType === "PD" || params.row.requestType === "proactive disclosure") ?
         params.row.reportperiod : null
     },
     {
@@ -630,36 +627,12 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
   const [sortModel, setSortModel] = useState(advancedSearchParams?.sort || defaultSortModel);
   const [sortHistoricsearchSortModel, setHistoricsearchSortModel] = useState(historicSearchParams?.sort || defaultHistoricSearchSortModel);
 
-  useEffect(() => {
-    if (searchResults) {
-      setSearchLoading(true);
-
-      // page+1 here, because initial page value is 0 for mui-data-grid
-      handleUpdateSearchFilter({
-        page: rowsState.page + 1,
-        size: rowsState.pageSize,
-        sort: updateSortModel(sortModel),
-        userId: userDetail.preferred_username,
-      });
-
-
-
-    }
-
-    if (searchHistoricalSearchResults) {
-
-      setHistoricalSearchLoading(true);
-
-      handleUpdateHistoricSearchFilter({
-        page: historicrowsState.page + 1,
-        size: historicrowsState.pageSize,
-        sort: updateSortModel(sortHistoricsearchSortModel),
-        userId: userDetail.preferred_username,
-      });
-
-    }
-
-  }, [rowsState, historicrowsState, sortModel, sortHistoricsearchSortModel]);
+  useSearchResultQuery({ rowsState, sortModel, hasResults: Boolean(searchResults),
+    updateSearch: handleUpdateSearchFilter, setLoading: setSearchLoading,
+    userId: userDetail.preferred_username });
+  useSearchResultQuery({ rowsState: historicrowsState, sortModel: sortHistoricsearchSortModel,
+    hasResults: Boolean(searchHistoricalSearchResults), updateSearch: handleUpdateHistoricSearchFilter,
+    setLoading: setHistoricalSearchLoading, userId: userDetail.preferred_username });
 
   const columnsRef = tableInfo?.columns || [];
   const historiccolumnsRef = React.useRef(defaultHistoricalResultsTableInfo?.columns || []);
@@ -686,7 +659,7 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
               label={"FOI MOD"}
               color="primary"
               size="small"
-              onClick={() => { advancedFilterChange("foimod"); console.log(`Value of advanced search filter on advancedsearchresults is ${foiadvsearchfilter}`) }}
+              onClick={() => advancedFilterChange("foimod")}
               clicked={foiadvsearchfilter === "foimod"}
             />
             <ClickableChip
@@ -695,7 +668,7 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
               label={"Historical AXIS Results"}
               color="primary"
               size="small"
-              onClick={() => { advancedFilterChange("historicalsearchresults"); console.log(`Value of advanced search filter on advancedsearchresults is ${foiadvsearchfilter}`) }}
+              onClick={() => advancedFilterChange("historicalsearchresults")}
               clicked={foiadvsearchfilter === "historicalsearchresults"}
             />
           </Stack>

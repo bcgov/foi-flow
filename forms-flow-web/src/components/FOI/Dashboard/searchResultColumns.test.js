@@ -1,3 +1,6 @@
+import React from "react";
+import { render } from "@testing-library/react";
+import { useSearchResultQuery } from "./useSearchResultQuery";
 import { buildSearchResultCatalog, getSearchHelperColumns, searchResultVisibility } from "./searchResultColumns";
 import { getDefaultColumnVisibility, getLayoutColumnDefinitions, normalizeColumnLayout } from "./columnPreferences";
 import { buildQueueColumnLayoutPreferenceDocument, buildQueueWrapTextPreferenceDocument, getSavedRequestQueueColumnLayout } from "../../../apiManager/services/FOI/foiUserPreferenceServices";
@@ -38,4 +41,43 @@ test.each(keys)("%s layout and wrapping preserve all other scopes and page size"
   expect(getSavedRequestQueueColumnLayout(doc, key)).toEqual({ widths: { axisRequestId: 200 }, wrapText: true });
   expect(doc.preferences.requestQueue.pageSize).toBe(50);
   for (const other of Object.keys(original.preferences.requestQueue.columnLayouts)) expect(getSavedRequestQueueColumnLayout(doc, other)).toEqual(getSavedRequestQueueColumnLayout(original, other));
+});
+
+const SearchQueryHarness = props => { useSearchResultQuery(props); return null; };
+const queryProps = () => ({ rowsState: { page: 0, pageSize: 20 },
+  sortModel: [{ field: "applicantName", sort: "asc" }], hasResults: true,
+  updateSearch: jest.fn(), setLoading: jest.fn(), userId: "analyst" });
+
+test("result updates and identical paging/sorting selections do not submit a search", () => {
+  const props = queryProps();
+  const ui = render(<SearchQueryHarness {...props} hasResults={false} />);
+  ui.rerender(<SearchQueryHarness {...props} />);
+  ui.rerender(<SearchQueryHarness {...props} rowsState={{ page: 0, pageSize: "20" }} sortModel={[...props.sortModel]} />);
+  expect(props.updateSearch).not.toHaveBeenCalled();
+  expect(props.setLoading).not.toHaveBeenCalled();
+});
+
+test("real paging and sort edits submit exactly once using the existing backend mapping", () => {
+  const props = queryProps();
+  const ui = render(<SearchQueryHarness {...props} />);
+  const changed = { ...props, rowsState: { page: 2, pageSize: 20 } };
+  ui.rerender(<SearchQueryHarness {...changed} />);
+  expect(props.updateSearch).toHaveBeenCalledTimes(1);
+  expect(props.updateSearch).toHaveBeenLastCalledWith({ page: 3, size: 20,
+    sort: [{ field: "lastName", sort: "asc" }, { field: "firstName", sort: "asc" }], userId: "analyst" });
+  ui.rerender(<SearchQueryHarness {...changed} sortModel={[{ field: "currentState", sort: "desc" }]} />);
+  expect(props.updateSearch).toHaveBeenCalledTimes(2);
+  expect(props.updateSearch).toHaveBeenLastCalledWith({ page: 3, size: 20,
+    sort: [{ field: "currentState", sort: "desc" }, { field: "receivedDateUF", sort: "desc" }], userId: "analyst" });
+  expect(props.setLoading).toHaveBeenCalledTimes(2);
+});
+
+test("current and historical result queries do not trigger each other", () => {
+  const current = queryProps();
+  const historical = { ...queryProps(), sortModel: [{ field: "receivedDate", sort: "desc" }] };
+  const Both = ({ page }) => <><SearchQueryHarness {...current} rowsState={{ page, pageSize: 20 }} /><SearchQueryHarness {...historical} /></>;
+  const ui = render(<Both page={0} />);
+  ui.rerender(<Both page={1} />);
+  expect(current.updateSearch).toHaveBeenCalledTimes(1);
+  expect(historical.updateSearch).not.toHaveBeenCalled();
 });

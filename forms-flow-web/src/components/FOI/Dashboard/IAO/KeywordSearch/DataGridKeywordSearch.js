@@ -2,11 +2,10 @@ import React, { useEffect, useContext, useState } from "react";
 import QueueSearchResultsGrid from "../../QueueSearchResultsGrid";
 import "../../dashboard.scss";
 import useStyles from "../../CustomStyle";
-import { useSelector, useDispatch } from "react-redux";
+import { useDispatch } from "react-redux";
 import Loading from "../../../../../containers/Loading";
 import Grid from "@mui/material/Grid";
 import {
-  updateSortModel,
   getFullName,
   LightTooltip,
   pagecountcellTooltipRender, 
@@ -24,11 +23,9 @@ const DataGridKeywordSearch = ({ userDetail }) => {
   const dispatch = useDispatch();
 
   const {
-    handleUpdateSearchFilter,
     searchResults,
     searchLoading,
     queryData,
-    setKeywordSearchLoading,
     keywordSearchComponentLoading,
     foiKeywordSearchParams,
   } = useContext(ActionContext);
@@ -205,52 +202,21 @@ const DataGridKeywordSearch = ({ userDetail }) => {
   ];
   const [sortModel, setSortModel] = useState(defaultSortModel);
 
-  useEffect(() => {
-    if (searchResults) {
-      setKeywordSearchLoading(true);
-      // page+1 here, because initial page value is 0 for mui-data-grid
-      // handleUpdateSearchFilter({
-      //   page: rowsState.page + 1,
-      //   size: rowsState.pageSize,
-      //   sort: updateSortModel(sortModel),
-      //   userId: userDetail.preferred_username,
-      //   keywords: keywordSearchParamsRef.current.keywords,
-      //   fromDate: keywordSearchParamsRef.current.fromDate,
-      //   toDate: keywordSearchParamsRef.current.toDate,
-      //   publicBodies: keywordSearchParamsRef.current.publicBodies
-      // });
-
-    }
-    
-  }, [rowsState, sortModel]);
-
   const columnsRef = React.useRef(tableInfo?.columns || []);
 
-  // Function to get paginated data
-  const getPaginatedRows = (sortedRows) => {
-    const startIndex = rowsState.page * rowsState.pageSize;
-    const endIndex = startIndex + rowsState.pageSize;
-    return sortedRows.slice(startIndex, endIndex); // Correctly slice rows for pagination
-  };
-  // Function to sort data locally
-  const getSortedRows = () => {
-    if (!Array.isArray(searchResults) || searchResults.length === 0) return [];
-    if (sortModel.length === 0) return searchResults;
-    const { field, sort } = sortModel[0];
-    return [...searchResults].sort((a, b) => {
-      if (a[field] < b[field]) return sort === "asc" ? -1 : 1;
-      if (a[field] > b[field]) return sort === "asc" ? 1 : -1;
-      return 0;
-    });
-  };
-
-  // Compute rows to display (sorted and paginated)
+  // These results are already loaded. Sorting/paging must not mark the
+  // search service busy or execute another keyword search.
   const rows = React.useMemo(() => {
-    const sortedRows = getSortedRows();
-    let currentPageRows= getPaginatedRows(sortedRows);
-    return currentPageRows
-  }, [searchResults, rowsState, sortModel]);
-
+    const source = Array.isArray(searchResults) ? searchResults : [];
+    const item = sortModel[0];
+    const sortedRows = item ? [...source].sort((a, b) => {
+      if (a[item.field] < b[item.field]) return item.sort === "asc" ? -1 : 1;
+      if (a[item.field] > b[item.field]) return item.sort === "asc" ? 1 : -1;
+      return 0;
+    }) : source;
+    const start = rowsState.page * rowsState.pageSize;
+    return sortedRows.slice(start, start + Number(rowsState.pageSize));
+  }, [searchResults, rowsState.page, rowsState.pageSize, sortModel]);
 
   if (keywordSearchComponentLoading && queryData) {
     return (
