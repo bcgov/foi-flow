@@ -40,7 +40,9 @@ EXPOSE 8080
 RUN test ! -d /app && mkdir /app || :
 # Add spring boot application
 RUN mkdir -p /app
+
 COPY sslcom.crt /app/sslcom.crt
+COPY SwissSignRootCert-Dec-2026.crt /app/SwissSignRootCert-Dec-2026.crt
 COPY --from=MAVEN_TOOL_CHAIN /tmp/target/forms-flow-bpm.jar ./app
 RUN chmod a+rwx -R /app
 
@@ -50,6 +52,13 @@ RUN keytool -import -trustcacerts \
     -keystore /opt/java/openjdk/lib/security/cacerts \
     -storepass changeit \
     -noprompt
+
+RUN keytool -importcert -trustcacerts \
+    -alias loginproxy-new-root \
+    -file /app/SwissSignRootCert-Dec-2026.crt \
+     -keystore /opt/java/openjdk/lib/security/cacerts \
+    -storepass changeit -noprompt
+
 WORKDIR /app
 VOLUME /tmp
 ENTRYPOINT ["java","-Djava.security.egd=file:/dev/./urandom","-jar","/app/forms-flow-bpm.jar"]
