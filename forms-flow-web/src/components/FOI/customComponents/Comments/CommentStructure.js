@@ -22,6 +22,7 @@ import MenuList from "@material-ui/core/MenuList";
 import MenuItem from "@material-ui/core/MenuItem";
 import Chip from "@material-ui/core/Chip";
 import { getOSSHeaderDetails, getFileFromS3 } from "../../../../apiManager/services/FOI/foiOSSServices";
+import { toast } from "react-toastify";
 import { saveAs } from "file-saver";
 import { downloadZip } from "client-zip";
 import { useDispatch } from "react-redux";
@@ -192,11 +193,15 @@ const CommentStructure = ({ i, reply, parentId, totalcommentCount, currentIndex,
     } catch (error) {
       console.log(error)
     }
+    const missingAttachments = fileInfoList.length - blobs.length;
     const element = document.querySelector(`[data-msg-halfdiv-id="${currentIndex}"]`);
     html2pdf().from(element).outputPdf('blob').then(async (blob) => {
       blobs.push({name: "Email Body.pdf", lastModified: new Date(), input: blob})
       const zipfile = await downloadZip(blobs).blob()
       saveAs(zipfile, fullName + " " + i.date.replace("|", "") + ".zip");
+      if (missingAttachments > 0) {
+        toast.warn(`The ZIP is incomplete. Missing attachments (${missingAttachments} of ${fileInfoList.length}).`);
+      }
     });
   }
 
