@@ -66,3 +66,14 @@ test("sort reset is separate from layout reset and failed saves have a retry", (
   expect(sortPreferences.restoreDefaultSorting).toHaveBeenCalledTimes(1);
   expect(fixture.restoreDefaultColumns).not.toHaveBeenCalled();
 });
+
+
+test("offers a separate text wrapping setting without resetting layout or sort", () => {
+  const readability = { wrapText: false, changeWrapText: jest.fn(), retryWrapSave: jest.fn() };
+  render(<QueueColumnSettings columns={columns} preferences={fixture} readability={readability} />);
+  fireEvent.click(screen.getByRole("button", { name: /columns \(3 of 3\)/i }));
+  const toggle = screen.getByRole("checkbox", { name: /wrap text in rows/i });
+  expect(toggle.checked).toBe(false);
+  fireEvent.click(toggle);
+  expect(readability.changeWrapText).toHaveBeenCalledWith(true);
+});

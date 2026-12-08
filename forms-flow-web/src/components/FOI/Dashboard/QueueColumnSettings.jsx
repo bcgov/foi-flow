@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { shallowEqual } from "react-redux";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Checkbox from "@mui/material/Checkbox";
@@ -23,7 +24,7 @@ const labelFor = (column) => column.headerName || column.field;
 
 // Inline disclosure, intentionally outside the grid: expanding it never
 // overlays queue rows, and changes do not recreate the DataGrid.
-const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences, sizing, resizeToWidth }) => {
+const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences, sizing, resizeToWidth, readability }) => {
   const [open, setOpen] = useState(false);
   const trigger = useRef(null);
   const heading = useRef(null);
@@ -71,7 +72,7 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
             </Button>
           </>
         )}
-        {canPersist && (saving || pageSizeSaving || sortPreferences?.sortSaving) && <Typography role="status" variant="body2">Saving preferences…</Typography>}
+        {canPersist && (saving || pageSizeSaving || sortPreferences?.sortSaving || readability?.wrapSaving) && <Typography role="status" variant="body2">Saving preferences…</Typography>}
         {canPersist && saved && !saving && !pageSizeSaving && !saveError && !pageSizeSaveError && !sortPreferences?.sortSaving && !sortPreferences?.sortSaveError && (
           <Typography role="status" variant="body2" sx={{ color: "#2e6b43" }}>Columns saved</Typography>
         )}
@@ -88,6 +89,12 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
           <>
             <Typography role="alert" variant="body2" sx={{ color: "#a12622" }}>Sorting could not be saved. Last saved sorting restored.</Typography>
             <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Refresh />} onClick={sortPreferences.retrySortSave}>Retry sorting</Button>
+          </>
+        )}
+        {canPersist && readability?.wrapSaveError && (
+          <>
+            <Typography role="alert" variant="body2" sx={{ color: "#a12622" }}>Text wrapping could not be saved. Last saved setting restored.</Typography>
+            <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Refresh />} onClick={readability.retryWrapSave}>Retry text wrapping</Button>
           </>
         )}
         {canPersist && pageSizeSaveError && (
@@ -143,6 +150,16 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
               );
             })}
           </Box>
+          {readability && <Box sx={{ borderTop: "1px solid #d5dde8", mt: "8px", pt: "6px" }}>
+            <FormControlLabel control={<Checkbox size="small" checked={Boolean(readability.wrapText)}
+              disabled={!canPersist || readability.wrapSaving}
+              onChange={(_event, checked) => readability.changeWrapText(checked)}
+              sx={{ color: "#38598A", "&.Mui-checked": { color: "#38598A" } }} />}
+              label={<Typography variant="body2">Wrap text in rows (up to two lines)</Typography>} />
+            <Typography variant="caption" sx={{ display: "block", color: "#555", ml: "32px" }}>
+              Names and other descriptive text wrap; IDs, dates and numbers stay on one line.
+            </Typography>
+          </Box>}
           {preferences.columnLayout && <QueueColumnLayoutControls columns={columns} preferences={preferences}
             sizing={sizing} resizeToWidth={resizeToWidth} />}
           <Box sx={{ borderTop: "1px solid #d5dde8", display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px 16px" }}
@@ -174,4 +191,11 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
   );
 };
 
-export default QueueColumnSettings;
+// The hooks return fresh containers even if their members have not changed.
+// Compare every member (including callbacks) rather than ignoring stale props.
+const equalSettingsProps = (previous, next) => {
+  const { preferences: a, sortPreferences: b, ...restA } = previous;
+  const { preferences: c, sortPreferences: d, ...restB } = next;
+  return shallowEqual(restA, restB) && shallowEqual(a, c) && shallowEqual(b, d);
+};
+export default React.memo(QueueColumnSettings, equalSettingsProps);

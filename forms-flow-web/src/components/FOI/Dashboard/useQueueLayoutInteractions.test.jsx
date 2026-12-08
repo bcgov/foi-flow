@@ -184,3 +184,32 @@ test("manual and keyboard sizing of the last column uses its left neighbor", () 
   fireEvent.keyDown(screen.getByTestId("header-b"), { key: "ArrowUp", altKey: true, shiftKey: true });
   expect(preferences.resizeColumns).toHaveBeenLastCalledWith({ b: 190, a: 110 });
 });
+
+
+test("a resize preview reuses unrelated column definitions and render functions", () => {
+  mount();
+  const before = result.gridColumns;
+  pointer(screen.getByTestId("separator-a"), "pointerdown", 359);
+  pointer(window, "pointermove", 379);
+  act(() => frame());
+  const after = result.gridColumns;
+  expect(after.find(c => c.field === "flags")).toBe(before.find(c => c.field === "flags"));
+  expect(after.find(c => c.field === "axisRequestId")).toBe(before.find(c => c.field === "axisRequestId"));
+  expect(after.find(c => c.field === "a").renderHeader).toBe(before.find(c => c.field === "a").renderHeader);
+  expect(after.find(c => c.field === "a").renderCell).toBe(before.find(c => c.field === "a").renderCell);
+  pointer(window, "pointerup", 379, 0);
+});
+
+test("coalesces pointer samples and previews the latest position", () => {
+  const { preferences } = mount();
+  pointer(screen.getByTestId("separator-a"), "pointerdown", 359);
+  pointer(window, "pointermove", 380);
+  pointer(window, "pointermove", 400);
+  pointer(window, "pointermove", 419);
+  expect(raf).toHaveBeenCalledTimes(1);
+  act(() => frame());
+  expect(result.gridColumns.find(c => c.field === "a").width).toBe(180);
+  expect(preferences.resizeColumns).not.toHaveBeenCalled();
+  pointer(window, "pointerup", 429, 0);
+  expect(preferences.resizeColumns).toHaveBeenCalledWith({ a: 190, b: 110 });
+});

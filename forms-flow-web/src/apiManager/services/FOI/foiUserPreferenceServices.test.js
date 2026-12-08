@@ -722,3 +722,38 @@ describe("independent queue sort preferences", () => {
     } });
   });
 });
+
+
+describe("queue text wrapping preferences", () => {
+  const { buildQueueWrapTextPreferenceDocument, getSavedRequestQueueWrapText,
+    saveRequestQueueWrapText, buildQueueColumnLayoutPreferenceDocument, buildQueueSortPreferenceDocument } = require("./foiUserPreferenceServices");
+  const initial = { schemaVersion: 1, preferences: { example: true, requestQueue: { pageSize: 20,
+    columnLayouts: { intake: { widths: { currentState: 180 }, sortModel: [{ field: "currentState", sort: "asc" }] },
+      flex: { visibility: { extensions: false } } } } } };
+  test("wrap setting is independent of layout, sorting, page size and other queues", () => {
+    const doc = buildQueueWrapTextPreferenceDocument(initial, "intake", true);
+    expect(getSavedRequestQueueWrapText(doc, "intake")).toBe(true);
+    expect(getSavedRequestQueueWrapText(doc, "flex")).toBe(false);
+    expect(doc.preferences.requestQueue.pageSize).toBe(20);
+    expect(doc.preferences.example).toBe(true);
+    expect(doc.preferences.requestQueue.columnLayouts.flex).toEqual(initial.preferences.requestQueue.columnLayouts.flex);
+    const reset = buildQueueSortPreferenceDocument(buildQueueColumnLayoutPreferenceDocument(doc, "intake", null), "intake", null);
+    expect(getSavedRequestQueueWrapText(reset, "intake")).toBe(true);
+    expect(buildQueueWrapTextPreferenceDocument(doc, "intake", false)).toEqual(initial);
+    expect(() => buildQueueWrapTextPreferenceDocument(initial, "oi", true)).toThrow();
+    expect(() => buildQueueWrapTextPreferenceDocument(initial, "intake", "true")).toThrow();
+  });
+  test("serializes wrapping and page size through the same document writer", async () => {
+    httpPUTRequest.mockReset();
+    httpPUTRequest.mockImplementation((_url, data) => Promise.resolve({ data }));
+    let state = { userPreferences: { ...initial, isLoaded: true, loadError: false }, user: { userDetail: { sub: "analyst" } } };
+    const dispatch = jest.fn(action => {
+      if (action.type === USER_PREFERENCES_SET) state = { ...state, userPreferences: { ...state.userPreferences, ...action.payload } };
+    });
+    const getState = () => state;
+    await Promise.all([saveRequestQueueWrapText("intake", true)(dispatch, getState), saveRequestQueuePageSize(50)(dispatch, getState)]);
+    expect(httpPUTRequest).toHaveBeenCalledTimes(2);
+    expect(getSavedRequestQueueWrapText(state.userPreferences, "intake")).toBe(true);
+    expect(state.userPreferences.preferences.requestQueue.pageSize).toBe(50);
+  });
+});

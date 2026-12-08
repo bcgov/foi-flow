@@ -359,3 +359,27 @@ export const saveRequestQueueSortModel = (queueKey, sortModel) => {
   const snapshot = Array.isArray(sortModel) ? sortModel.map((item) => item && { ...item }) : sortModel;
   return enqueuePreferenceSave((document) => buildQueueSortPreferenceDocument(document, queueKey, snapshot));
 };
+
+// Readability is independent of layout and sorting. Use the same serialized
+// document writer so changing row density cannot lose another preference.
+export const getSavedRequestQueueWrapText = (document, queueKey) =>
+  getSavedRequestQueueColumnLayout(document, queueKey)?.wrapText === true;
+
+export const buildQueueWrapTextPreferenceDocument = (currentDocument, queueKey, wrapText) => {
+  if (!isRequestQueueColumnLayoutKey(queueKey)) throw new Error("Unsupported request queue layout key");
+  if (typeof wrapText !== "boolean") throw new Error("Text wrapping must be a boolean");
+  const normalized = normalizeUserPreferenceDocument(currentDocument);
+  const requestQueue = { ...normalized.preferences.requestQueue };
+  const layouts = { ...asRecord(requestQueue.columnLayouts) };
+  const layout = { ...asRecord(layouts[queueKey]) };
+  if (wrapText) layout.wrapText = true;
+  else delete layout.wrapText; // Compact is the default; store only overrides.
+  if (Object.keys(layout).length) layouts[queueKey] = layout;
+  else delete layouts[queueKey];
+  if (Object.keys(layouts).length) requestQueue.columnLayouts = layouts;
+  else delete requestQueue.columnLayouts;
+  return { ...normalized, preferences: { ...normalized.preferences, requestQueue } };
+};
+
+export const saveRequestQueueWrapText = (queueKey, wrapText) =>
+  enqueuePreferenceSave((document) => buildQueueWrapTextPreferenceDocument(document, queueKey, wrapText));

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useCallback, useEffect, useMemo } from "react";
 import { DataGrid } from "@mui/x-data-grid";
 import "../dashboard.scss";
 import useStyles from "../CustomStyle";
@@ -27,6 +27,10 @@ import { useQueueColumnPreferences } from "../useQueueColumnPreferences";
 import QueueColumnSettings from "../QueueColumnSettings";
 import { useQueueLayoutInteractions } from "../useQueueLayoutInteractions";
 import { useQueueSortPreferences } from "../useQueueSortPreferences";
+import { useQueueReadability } from "../useQueueReadability";
+import { queueStripeClass } from "../queueCellPresentation";
+
+const getRowId = (row) => `${row.idNumber}-${row.id}`;
 
 const Queue = ({ userDetail, tableInfo, isOITeam }) => {
   const dispatch = useDispatch();
@@ -86,6 +90,24 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
     loading: columnPreferences.loading, dispatch
   });
   const sortModel = supported ? sortPreferences.sortModel : legacySortModel;
+  const readability = useQueueReadability({ scope: layoutScope, queueKey, preferenceState,
+    canPersist: columnPreferences.canPersist, dispatch });
+  const rowCount = requestQueue?.meta?.total || 0;
+  const pageSize = rowsState?.pageSize || 100;
+  // Previously the footer component type changed on every pointer frame,
+  // forcing React to unmount/remount it. Retain the existing page-size remount
+  // behavior (NativeSelect uses defaultValue) but not on preview renders.
+  const gridComponents = useMemo(() => ({
+    Footer: () => <CustomFooter key={pageSize} rowCount={rowCount} defaultSortModel={tableInfo?.sort || []} footerFor="queue" preserveSort={supported} />
+  }), [rowCount, tableInfo, supported, pageSize]);
+  const getRowClassName = useCallback((params) => {
+    const state = params?.row?.currentState?.toLowerCase()?.replace(/ +/g, "") || "unknown";
+    const stateClass = tableInfo?.stateClassName?.[state];
+    const unassignedClass = params?.row?.assignedTo == null &&
+      userDetail?.groups?.indexOf("/" + params?.row?.assignedGroup) > -1 && tableInfo?.noAssignedClassName;
+    return clsx(`super-app-theme--${state}`, stateClass, unassignedClass,
+      supported && queueStripeClass({ index: params.indexRelativeToCurrentPage, state, stateClass, unassignedClass }));
+  }, [tableInfo, userDetail?.groups, supported]);
 
   useEffect(() => {
     // Do not request default-sorted rows before saved sorting is hydrated.
@@ -126,23 +148,16 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
     }));
   }, 500);
 
-  const getRowId = (row) => `${row.idNumber}-${row.id}`;
-
-  const getRequestUrl = (row) => {
+  const getRequestUrl = useCallback((row) => {
     if (row.ministryrequestid) {
       return `/foi/foirequests/${row.id}/ministryrequest/${row.ministryrequestid}`;
     }
-
     return `/foi/reviewrequest/${row.id}`;
-  };
+  }, []);
 
-  const openRequestInNewTab = (row) => {
-    window.open(
-      getRequestUrl(row),
-      "_blank",
-      "noopener,noreferrer"
-    );
-  };
+  const openRequestInNewTab = useCallback((row) => {
+    window.open(getRequestUrl(row), "_blank", "noopener,noreferrer");
+  }, [getRequestUrl]);
 
   const getRowFromMouseEvent = (event) => {
     const rowElement = event.target?.closest?.(".MuiDataGrid-row");
@@ -155,14 +170,14 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
     return rows.find((row) => String(getRowId(row)) === rowId) || null;
   };
 
-  const renderReviewRequest = (e, event) => {
+  const renderReviewRequest = useCallback((e, event) => {
     if (event?.ctrlKey || event?.metaKey) {
       openRequestInNewTab(e.row);
       return;
     }
 
     dispatch(push(getRequestUrl(e.row)));
-  };
+  }, [dispatch, getRequestUrl, openRequestInNewTab]);
 
   const handleRowMouseDown = (event) => {
     if (event.button === 1 && getRowFromMouseEvent(event)) {
@@ -311,6 +326,7 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
             sortModel={sortModel}
             preferences={columnPreferences}
             sortPreferences={sortPreferences}
+            readability={readability}
             sizing={layout.sizing}
             resizeToWidth={layout.resizeToWidth}
           />
@@ -323,14 +339,14 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
         onMouseDown={handleRowMouseDown} onAuxClick={handleRowAuxClick}>
         <DataGrid
           autoHeight
-          className="foi-data-grid"
+          className={clsx("foi-data-grid", supported && readability.wrapText && "foi-queue-wrap")}
           getRowId={getRowId}
           rows={rows}
           columns={layout.gridColumns}
-          rowHeight={30}
+          rowHeight={supported && readability.wrapText ? 46 : 30}
           headerHeight={supported ? 58 : 50}
-          rowCount={requestQueue?.meta?.total || 0}
-          pageSize={rowsState?.pageSize || 100}
+          rowCount={rowCount}
+          pageSize={pageSize}
           hideFooterSelectedRowCount={true}
           disableColumnMenu={true}
           pagination
@@ -356,9 +372,7 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
             columnVisibilityModel,
             onColumnVisibilityModelChange: handleColumnVisibilityChange
           })}
-          components={{
-            Footer: () => <CustomFooter rowCount={requestQueue?.meta?.total || 0} defaultSortModel={tableInfo?.sort || []} footerFor={"queue"} preserveSort={supported}></CustomFooter>,
-          }}
+          components={gridComponents}
           sortingOrder={["desc", "asc"]}
           sortModel={supported ? sortModel : [sortModel[0]]}
           sortingMode={"server"}
@@ -367,16 +381,7 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
               handleSortChange(model);
             }
           }}
-          getRowClassName={(params) =>
-            clsx(
-              `super-app-theme--${params?.row?.currentState?.toLowerCase()?.replace(/ +/g, "") || "unknown"}`,
-              tableInfo?.stateClassName?.[
-              params?.row?.currentState?.toLowerCase()?.replace(/ +/g, "")
-              ],
-              (params?.row?.assignedTo == null && userDetail?.groups?.indexOf("/" + params?.row?.assignedGroup) > -1)
-              && tableInfo?.noAssignedClassName
-            )
-          }
+          getRowClassName={getRowClassName}
           onRowClick={renderReviewRequest}
           loading={isLoading}
         />

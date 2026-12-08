@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { unstable_batchedUpdates } from "react-dom";
 import {
-  getLayoutColumnDefinitions, getPairedColumnWidths, getPairedWidthLimits, isColumnMovable, isColumnResizable
+  getLayoutColumnDefinitions, getPairedColumnWidths, getPairedWidthLimits, getColumnWidthLimits, isColumnMovable, isColumnResizable
 } from "./columnPreferences";
+import { decorateQueueCell } from "./queueCellPresentation";
 import "./queueColumnLayout.scss";
 
 const headerSelector = '.MuiDataGrid-columnHeader[data-field]';
@@ -106,11 +107,9 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope }) => {
     : columns, [columns, preferences.supported, preferences.columnLayout, viewportWidth]);
   latest.current = { columns, preferences, scope, baseDefinitions };
 
-  const gridColumns = useMemo(() => {
+  const decoratedColumns = useMemo(() => {
     if (!preferences.supported) return columns;
-    const defs = preview?.scope === scope && preferences.canPersist
-      ? getLayoutColumnDefinitions(columns, preferences.columnLayout, preview, viewportWidth)
-      : baseDefinitions;
+    const defs = baseDefinitions.map(decorateQueueCell);
     if (!preferences.canPersist) return defs;
     const visible = defs.filter((column) => preferences.columnLayout.visibility[column.field]);
     const boundary = new Set(visible.slice(0, -1).filter((column, index) =>
@@ -129,7 +128,19 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope }) => {
           column.renderHeader ? column.renderHeader(params) : (column.headerName || column.field))
       };
     });
-  }, [columns, preferences.supported, preferences.canPersist, preferences.columnLayout, preview, scope, baseDefinitions, viewportWidth]);
+  }, [columns, preferences.supported, preferences.canPersist, preferences.columnLayout, baseDefinitions]);
+
+  // The gesture already measured and clamped both widths. Its total is fixed;
+  // do not re-run the fit algorithm or recreate every renderer per frame.
+  const gridColumns = useMemo(() => {
+    if (!preferences.canPersist || preview?.scope !== scope) return decoratedColumns;
+    return decoratedColumns.map((column) => {
+      const width = preview.widths[column.field];
+      if (!Number.isFinite(width)) return column;
+      const original = columns.find((item) => item.field === column.field);
+      return { ...column, width, flex: 0, minWidth: getColumnWidthLimits(original).min };
+    });
+  }, [decoratedColumns, preferences.canPersist, preview, scope, columns]);
 
   const sizing = useMemo(() => {
     if (!preferences.supported || !preferences.canPersist) return {};
@@ -236,12 +247,19 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope }) => {
     const move = (e) => {
       if (!samePointer(e)) return;
       if (!valid() || e.buttons === 0) { cancel(); return; }
-      calculate(e);
+      // Coalesce pointer samples before measuring drop targets or creating
+      // previews. Only the most recent pointer position is rendered per frame.
+      if (Math.abs(e.clientX - startX) >= movementThreshold) {
+        gesture.moved = true;
+        swallowClick.current = true;
+      }
+      gesture.point = { clientX: e.clientX, clientY: e.clientY };
       if ((mode === "resize" || gesture.moved) && e.cancelable) e.preventDefault();
       if (!gesture.moved || gesture.frame !== null) return;
       gesture.frame = window.requestAnimationFrame(() => {
         gesture.frame = null;
         if (!valid()) return;
+        calculate(gesture.point);
         if (mode === "resize" && gesture.widths) setPreview((previous) => {
           const unchanged = previous?.scope === gesture.scope && Object.entries(gesture.widths).every(([id, width]) => previous?.widths?.[id] === width);
           return unchanged ? previous : { widths: gesture.widths, scope: gesture.scope };
