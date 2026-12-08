@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from "react"
+import React, { useCallback, useEffect, useMemo } from "react";
 import { DataGrid } from "@mui/x-data-grid";
 import "../dashboard.scss";
 import useStyles from "../CustomStyle";
@@ -7,7 +7,7 @@ import { push } from "connected-react-router";
 import { fetchFOIMinistryRequestListByPage } from "../../../../apiManager/services/FOI/foiRequestServices";
 import { saveRequestQueuePageSize } from "../../../../apiManager/services/FOI/foiUserPreferenceServices";
 import Loading from "../../../../containers/Loading";
-import { debounce, ClickableChip, cellTooltipRender, displayQueueFlagIcons } from "../utils";
+import { debounce, ClickableChip } from "../utils";
 import Grid from "@mui/material/Grid";
 import Stack from "@mui/material/Stack";
 import SearchIcon from "@material-ui/icons/Search";
@@ -15,10 +15,16 @@ import InputAdornment from "@mui/material/InputAdornment";
 import InputBase from "@mui/material/InputBase";
 import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
-import { formatDate } from "../../../../helper/FOI/helper";
-import { StateEnum } from "../../../../constants/FOI/statusEnum";
+import clsx from "clsx";
+import QueueColumnSettings from "../QueueColumnSettings";
+import { useQueueWorkspace } from "../useQueueWorkspace";
+import { queueStripeClass } from "../queueCellPresentation";
+import { ministryQueueColumns, updateMinistrySortModel } from "./queueColumns";
 import { setQueueFilter, setQueueParams } from "../../../../actions/FOI/foiRequestActions";
 import { CustomFooter } from "../CustomFooter"
+
+const getRowId = (row) => `${row.idNumber}-${row.id}`;
+const sortingOrder = ["desc", "asc"];
 
 const Queue = ({ userDetail, tableInfo }) => {
   const dispatch = useDispatch();
@@ -30,7 +36,7 @@ const Queue = ({ userDetail, tableInfo }) => {
 
   const classes = useStyles();
 
-  const filterFields = [
+  const filterFields = useMemo(() => [
     "applicantcategory",
     "requestType",
     "idNumber",
@@ -38,42 +44,41 @@ const Queue = ({ userDetail, tableInfo }) => {
     "currentState",
     "assignedministrypersonLastName",
     "assignedministrypersonFirstName",
-  ];
+  ], []);
 
   const queueParams = useSelector((state) => state.foiRequests.queueParams);
   const rowsState = useSelector((state) => state.foiRequests.queueParams?.rowsState);
-  const sortModel = useSelector((state) => state.foiRequests.queueParams?.sortModel || tableInfo.sort);
+  const legacySortModel = useSelector((state) => state.foiRequests.queueParams?.sortModel || tableInfo.sort);
 
-  let serverSortModel;
   const keyword = useSelector((state) => state.foiRequests.queueParams?.keyword);
   const requestFilter = useSelector((state) => state.foiRequests.queueFilter);
 
-  // update sortModel for records due, ldd & assignedTo
-  const updateSortModel = () => {
-    let smodel = JSON.parse(JSON.stringify(sortModel));
-    if (smodel) {
-      smodel.map((row) => {
-        if (row.field === "CFRDueDateValue") {
-          row.field = "cfrduedate";
-        }
-        if (row.field === "DueDateValue"){
-          row.field = "duedate";
-        }
-      });
-
-      //add cfrduedate asc to default sorting
-      if(smodel[0]?.field === "ministrySorting") {
-        smodel.push(
-          { field: "cfrduedate", sort: "asc" },
-        );
-      }
-    }
-
-    return smodel;
-  };
+  const columns = ministryQueueColumns;
+  const queueKey = "ministry";
+  const { columnPreferences, supported, columnVisibilityModel, handleColumnVisibilityChange,
+    persistPageSize, layoutScope, layout, sortPreferences, sortModel, virtualizeRows,
+    flexWorkspace, workspaceExpanded, toggleWorkspace, viewportRef, readability } = useQueueWorkspace({
+    columns, queueKey, userDetail, defaultSortModel: tableInfo.sort, legacySortModel, dispatch
+  });
+  const filterLabel = {
+    myRequests: "My requests", All: "My team's requests",
+    watchingRequests: "Watching requests", unassignedRequests: "Unassigned requests"
+  }[requestFilter] || "Request queue";
+  const workspaceSummary = workspaceExpanded
+    ? `${filterLabel}${keyword ? " · Search active" : ""}` : undefined;
+  const rowCount = requestQueue?.meta?.total || 0;
+  const pageSize = rowsState?.pageSize || 100;
+  const gridComponents = useMemo(() => ({
+    Footer: () => <CustomFooter key={pageSize} rowCount={rowCount} defaultSortModel={tableInfo.sort} footerFor="queue" preserveSort={supported} />
+  }), [rowCount, tableInfo, supported, pageSize]);
+  const getRowClassName = useCallback((params) => {
+    const unassignedClass = params.row.assignedministryperson == null && "not-assigned";
+    return clsx(unassignedClass, supported && queueStripeClass({ index: params.indexRelativeToCurrentPage, unassignedClass }));
+  }, [supported]);
 
   useEffect(() => {
-    serverSortModel = updateSortModel();
+    if (supported && columnPreferences.loading) return;
+    const serverSortModel = updateMinistrySortModel(sortModel);
     // page+1 here, because initial page value is 0 for mui-data-grid
     dispatch(
       fetchFOIMinistryRequestListByPage(
@@ -86,96 +91,7 @@ const Queue = ({ userDetail, tableInfo }) => {
         userDetail.preferred_username
       )
     );
-  }, [rowsState, sortModel, keyword, requestFilter]);
-
-  function getRecordsDue(params) {
-    let receivedDateString = params.row.cfrduedate;
-    const currentStatus = params.row.currentState;
-    if (currentStatus.toLowerCase() === StateEnum.onhold.name.toLowerCase() || currentStatus.toLowerCase() === StateEnum.onholdother.name.toLowerCase()) {
-      return "N/A";
-    } else if(!receivedDateString) {
-      return "";
-    } else {
-      return formatDate(receivedDateString, "MMM dd yyyy").toUpperCase();
-    }
-  }
-
-  function getLDD(params) {
-    let receivedDateString = params.row.duedate;
-    const currentStatus = params.row.currentState;
-    if (currentStatus.toLowerCase() === StateEnum.onhold.name.toLowerCase() || currentStatus.toLowerCase() === StateEnum.onholdother.name.toLowerCase()) {
-      return "N/A";
-    } else if(!receivedDateString) {
-      return "";
-    } else {
-      return formatDate(receivedDateString, "MMM dd yyyy").toUpperCase();
-    }
-  }
-
-  const columns = React.useRef([
-    {
-      field: "flags",
-      headerName: "FLAGS",
-      headerAlign: "left",
-      renderCell: displayQueueFlagIcons,
-    },
-    {
-      field: "axisRequestId",
-      headerName: "ID NUMBER",
-      width: 170,
-      headerAlign: "left",
-      renderCell: cellTooltipRender
-    },
-    {
-      field: "applicantcategory",
-      headerName: "CATEGORY",
-      flex: 1,
-      headerAlign: "left",
-      valueGetter: (params) => 
-        params.row.requestType =="proactive disclosure" ? params.row.proactivedisclosurecategory : params.row.applicantcategory,
-    },
-    {
-      field: "requestType",
-      headerName: "TYPE",
-      flex: 1,
-      headerAlign: "left",
-    },
-
-    {
-      field: "currentState",
-      headerName: "REQUEST STATE",
-      flex: 1,
-      headerAlign: "left",
-    },
-
-    {
-      field: "ministryAssignedToFormatted",
-      headerName: "ASSIGNED TO",
-      flex: 1,
-      headerAlign: "left",
-    },
-    {
-      field: "CFRDueDateValue",
-      headerName: "RECORDS DUE",
-      flex: 1,
-      headerAlign: "left",
-      valueGetter: getRecordsDue,
-    },
-    {
-      field: "DueDateValue",
-      headerName: "LDD",
-      flex: 1,
-      headerAlign: "left",
-      valueGetter: getLDD,
-    },
-    {
-      field: "cfrduedate",
-      headerName: "",
-      width: 0,
-      hide: true,
-      renderCell: (_params) => <span></span>,
-    }
-  ]);
+  }, [dispatch, rowsState, sortModel, keyword, requestFilter, filterFields, userDetail.preferred_username, supported, columnPreferences.loading]);
 
   const requestFilterChange = (filter) => {
     if (filter === requestFilter) {
@@ -195,9 +111,7 @@ const Queue = ({ userDetail, tableInfo }) => {
 
   const rows = useMemo(() => {
     return requestQueue?.data || [];
-  }, [JSON.stringify(requestQueue)]);
-
-  const getRowId = (row) => `${row.idNumber}-${row.id}`;
+  }, [requestQueue]);
 
   const getRequestUrl = (row) => {
     if (!row.ministryrequestid) {
@@ -268,6 +182,26 @@ const Queue = ({ userDetail, tableInfo }) => {
     openRequestInNewTab(row);
   };
 
+  const changeSort = sortPreferences.changeSort;
+  const handleSortChange = useCallback((model) => {
+    if (!model) return;
+    if (supported) {
+      changeSort(model);
+      return;
+    }
+    if (model.length === 0) return;
+    dispatch(setQueueParams({ ...queueParams, sortModel: model }));
+  }, [supported, changeSort, dispatch, queueParams]);
+  const handlePageChange = useCallback((newPage) => {
+    dispatch(setQueueParams({ ...queueParams, rowsState: { ...rowsState, page: newPage } }));
+  }, [dispatch, queueParams, rowsState]);
+  const handlePageSizeChange = useCallback((newpageSize) => {
+    dispatch(setQueueParams({ ...queueParams, rowsState: { ...rowsState, page: 0, pageSize: newpageSize } }));
+    if (supported) persistPageSize(newpageSize);
+    else dispatch(saveRequestQueuePageSize(newpageSize));
+  }, [dispatch, queueParams, rowsState, supported, persistPageSize]);
+  const gridSortModel = useMemo(() => supported ? sortModel : [sortModel[0]], [supported, sortModel]);
+
   if (requestQueue === null) {
     return (
       <Grid item xs={12} container alignItems="center">
@@ -278,7 +212,7 @@ const Queue = ({ userDetail, tableInfo }) => {
 
   return (
     <>
-      <Grid item container alignItems="center" xs={12}>
+      <Grid item container alignItems="center" xs={12} className="foi-queue-search-controls">
         <Paper
           component={Grid}
           sx={{
@@ -304,7 +238,7 @@ const Queue = ({ userDetail, tableInfo }) => {
               backgroundColor: "rgba(56,89,138,0.1)",
             }}
           >
-            <label className="hideContent" for="filter">Search in Queue</label>
+            <label className="hideContent" htmlFor="filter">Search in Queue</label>
             <InputBase
               id="filter"
               placeholder="Search in Queue ..."
@@ -364,50 +298,65 @@ const Queue = ({ userDetail, tableInfo }) => {
           </Grid>
         </Paper>
       </Grid>
-      <Grid item xs={12} style={{ minHeight: 300 }} className={classes.root} onMouseDown={handleRowMouseDown} onAuxClick={handleRowAuxClick}>
+      {supported && (
+        <Grid item xs={12}>
+          <QueueColumnSettings
+            key={layoutScope}
+            columns={columns}
+            sortModel={sortModel}
+            preferences={columnPreferences}
+            sortPreferences={sortPreferences}
+            readability={readability}
+            sizing={layout.sizing}
+            resizeToWidth={layout.resizeToWidth}
+            workspaceExpanded={workspaceExpanded}
+            onToggleWorkspace={flexWorkspace ? toggleWorkspace : undefined}
+            workspaceSummary={workspaceSummary}
+          />
+        </Grid>
+      )}
+      <Grid item xs={12} ref={viewportRef} style={{ minHeight: flexWorkspace ? undefined : 300, minWidth: 0,
+        ...(virtualizeRows && !flexWorkspace ? { height: "var(--foi-queue-viewport-height, clamp(320px, 55vh, 520px))" } : {}) }}
+        className={clsx(classes.root, supported && "foi-queue-layout", virtualizeRows && "foi-queue-viewport",
+          flexWorkspace && "foi-queue-flex", workspaceExpanded && "foi-queue-expanded")}
+        data-foi-fit-width={process.env.NODE_ENV === "development" && supported ? layout.viewportWidth || undefined : undefined}
+        onPointerDownCapture={layout.onPointerDownCapture} onClickCapture={layout.onClickCapture}
+        onDoubleClickCapture={layout.onDoubleClickCapture} onKeyDownCapture={layout.onKeyDownCapture}
+        onMouseDown={handleRowMouseDown} onAuxClick={handleRowAuxClick}>
         <DataGrid
-          autoHeight
-          className="foi-data-grid"
+          autoHeight={!virtualizeRows}
+          className={clsx("foi-data-grid", supported && readability.wrapText && "foi-queue-wrap")}
           getRowId={getRowId}
           rows={rows}
-          columns={columns.current}
-          rowHeight={30}
-          headerHeight={50}
-          rowCount={requestQueue?.meta?.total || 0}
-          pageSize={rowsState?.pageSize}
-          // rowsPerPageOptions={[10,20,50,100]}
+          columns={layout.gridColumns}
+          rowHeight={supported && readability.wrapText ? 46 : 30}
+          headerHeight={supported ? 58 : 50}
+          rowCount={rowCount}
+          pageSize={pageSize}
           hideFooterSelectedRowCount={true}
           disableColumnMenu={true}
           pagination
           paginationMode="server"
-          page={rowsState?.page}
-          onPageChange={(newPage) => dispatch(setQueueParams({...queueParams, rowsState: {...rowsState, page: newPage}}))}
-          onPageSizeChange={(newpageSize) => {
-            dispatch(setQueueParams({
-              ...queueParams,
-              rowsState: {
-                ...rowsState,
-                page: 0,
-                pageSize: newpageSize
-              }
-            }));
-            dispatch(saveRequestQueuePageSize(newpageSize));
-          }}
-          components={{
-            Footer: ()=> <CustomFooter rowCount={requestQueue?.meta?.total || 0} defaultSortModel={tableInfo.sort} footerFor={"queue"}></CustomFooter>
-          }}
-          sortingOrder={["desc", "asc"]}
-          sortModel={[sortModel[0]]}
+          page={rowsState?.page || 0}
+          onPageChange={handlePageChange}
+          onPageSizeChange={handlePageSizeChange}
+          {...(supported && {
+            columnVisibilityModel,
+            onColumnVisibilityModelChange: handleColumnVisibilityChange
+          })}
+          components={gridComponents}
+          sortingOrder={sortingOrder}
+          sortModel={gridSortModel}
           sortingMode={"server"}
-          onSortModelChange={(model) => {
-            if (model.length > 0) {
-              dispatch(setQueueParams({...queueParams, sortModel: model}));
-            }
-          }}
-          getRowClassName={(params) => (params.row.assignedministryperson == null) && "not-assigned"}
+          onSortModelChange={handleSortChange}
+          getRowClassName={getRowClassName}
           onRowClick={renderReviewRequest}
           loading={isLoading}
         />
+        {supported && <>
+          <div ref={layout.dragGhostRef} aria-hidden="true" hidden className="foi-queue-drag-ghost" />
+          <div ref={layout.dropIndicatorRef} aria-hidden="true" hidden className="foi-queue-drop-indicator" />
+        </>}
       </Grid>
     </>
   );

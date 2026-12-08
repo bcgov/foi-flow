@@ -22,14 +22,10 @@ import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
 import clsx from "clsx";
 import { CustomFooter } from "../CustomFooter"
-import { useQueueColumnPreferences } from "../useQueueColumnPreferences";
 
 import QueueColumnSettings from "../QueueColumnSettings";
-import { useQueueLayoutInteractions } from "../useQueueLayoutInteractions";
-import { useQueueSortPreferences } from "../useQueueSortPreferences";
-import { useQueueReadability } from "../useQueueReadability";
+import { useQueueWorkspace } from "../useQueueWorkspace";
 import { queueStripeClass } from "../queueCellPresentation";
-import { useQueueViewport } from "../useQueueViewport";
 
 const getRowId = (row) => `${row.idNumber}-${row.id}`;
 const sortingOrder = ["desc", "asc"];
@@ -68,44 +64,20 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
     return tableInfo?.columns || [];
   }, [tableInfo]);
 
-  const queueKey = isOITeam ? undefined : tableInfo?.queueKey;
-  const preferenceState = useSelector((state) => state.userPreferences);
-  const columnPreferences = useQueueColumnPreferences({ columns, queueKey, userDetail, preferenceState, dispatch });
-  const { supported, columnVisibilityModel, handleColumnVisibilityChange, persistPageSize } = columnPreferences;
-  const layoutScope = JSON.stringify([userDetail?.sub ?? userDetail?.preferred_username, queueKey]);
-  const layout = useQueueLayoutInteractions({ columns, preferences: columnPreferences, scope: layoutScope });
-  const sortPreferences = useQueueSortPreferences({
-    columns, defaultSortModel: tableInfo.sort, queueKey, userDetail,
-    preferenceState, canPersist: columnPreferences.canPersist,
-    loading: columnPreferences.loading, dispatch
+  // OI has its own catalog and saved layout. Retain the prior safety guard
+  // for mixed-role accounts whose OI filter and catalog do not agree.
+  const queueKey = isOITeam && tableInfo?.queueKey !== "oi" ? undefined : tableInfo?.queueKey;
+  const { columnPreferences, supported, columnVisibilityModel, handleColumnVisibilityChange,
+    persistPageSize, layoutScope, layout, sortPreferences, sortModel, virtualizeRows,
+    flexWorkspace, workspaceExpanded, toggleWorkspace, viewportRef, readability } = useQueueWorkspace({
+    columns, queueKey, userDetail, defaultSortModel: tableInfo.sort, legacySortModel, dispatch
   });
-  const sortModel = supported ? sortPreferences.sortModel : legacySortModel;
-  // Virtualize supported IAO queues by default. A local-only opt-out remains
-  // available for controlled performance comparisons until the POC is finalized.
-  const [disableVirtualizationBenchmark] = React.useState(() => {
-    if (!["localhost", "127.0.0.1"].includes(window.location.hostname)) return false;
-    try { return window.sessionStorage.getItem("imp02.virtualizedBenchmark") === "0"; }
-    catch (_) { return false; }
-  });
-  const virtualizeRows = supported && !disableVirtualizationBenchmark;
-  // Prefer CSS layout to measuring the height of surrounding controls in JS.
-  // Keep the previous viewport hook as a fallback in browsers without :has().
-  const flexWorkspace = virtualizeRows && typeof CSS !== "undefined" &&
-    Boolean(CSS.supports?.("selector(:has(*))"));
-  const [expandedScope, setExpandedScope] = React.useState(null);
-  const workspaceExpanded = flexWorkspace && expandedScope === layoutScope;
-  const toggleWorkspace = useCallback(() => {
-    setExpandedScope((previous) => previous === layoutScope ? null : layoutScope);
-  }, [layoutScope]);
-  const viewportRef = useQueueViewport(layout.gridRef, virtualizeRows && !flexWorkspace);
   const filterLabel = {
     myRequests: "My requests", All: "My team's requests",
     watchingRequests: "Watching requests", unassignedRequests: "Unassigned requests"
   }[requestFilter] || "Request queue";
   const workspaceSummary = workspaceExpanded
     ? `${filterLabel}${keyword ? " · Search active" : ""}` : undefined;
-  const readability = useQueueReadability({ scope: layoutScope, queueKey, preferenceState,
-    canPersist: columnPreferences.canPersist, dispatch });
   const rowCount = requestQueue?.meta?.total || 0;
   const pageSize = rowsState?.pageSize || 100;
   // Previously the footer component type changed on every pointer frame,

@@ -464,7 +464,7 @@ describe("server-backed request queue column preferences", () => {
   test("ignores invalid visibility values and rejects unsupported queues", () => {
     const document = buildQueueColumnVisibilityPreferenceDocument(initial(), "flex", { requestpagecount: true, flags: "false" });
     expect(getSavedRequestQueueColumnVisibility(document, "flex")).toEqual({ requestpagecount: true });
-    expect(() => buildQueueColumnVisibilityPreferenceDocument(initial(), "oi", {})).toThrow();
+    expect(() => buildQueueColumnVisibilityPreferenceDocument(initial(), "unsupported-queue", {})).toThrow();
     expect(() => buildQueueColumnVisibilityPreferenceDocument(initial(), "__proto__", {})).toThrow();
   });
 
@@ -653,7 +653,7 @@ describe("complete column layouts", () => {
       expect(await saveRequestQueueColumnLayout("intake", { order: "a" })(jest.fn(), getState)).toBeNull();
       expect(await saveRequestQueueColumnLayout("intake", undefined)(jest.fn(), getState)).toBeNull();
       expect(httpPUTRequest).not.toHaveBeenCalled();
-      expect(() => buildQueueColumnLayoutPreferenceDocument(initial, "oi", {})).toThrow();
+      expect(() => buildQueueColumnLayoutPreferenceDocument(initial, "unsupported-queue", {})).toThrow();
     } finally { warn.mockRestore(); }
   });
   test("serializes layout and page-size saves and snapshots pending edits", async () => {
@@ -699,7 +699,7 @@ describe("independent queue sort preferences", () => {
   });
   test.each([undefined, [], [{ field: "a", sort: "bad" }], [{ field: "", sort: "asc" }], [{ field: "a", sort: "asc" }, { field: "b", sort: "asc" }]])("rejects invalid sort %p", (model) => {
     expect(() => buildQueueSortPreferenceDocument(original(), "intake", model)).toThrow();
-    expect(() => buildQueueSortPreferenceDocument(original(), "oi", sort)).toThrow();
+    expect(() => buildQueueSortPreferenceDocument(original(), "unsupported-queue", sort)).toThrow();
   });
   test("interleaves sort, layout, page size and reset with the same write queue", async () => {
     let state = { userPreferences: original(), user: { userDetail: { sub: "analyst" } } };
@@ -740,7 +740,7 @@ describe("queue text wrapping preferences", () => {
     const reset = buildQueueSortPreferenceDocument(buildQueueColumnLayoutPreferenceDocument(doc, "intake", null), "intake", null);
     expect(getSavedRequestQueueWrapText(reset, "intake")).toBe(true);
     expect(buildQueueWrapTextPreferenceDocument(doc, "intake", false)).toEqual(initial);
-    expect(() => buildQueueWrapTextPreferenceDocument(initial, "oi", true)).toThrow();
+    expect(() => buildQueueWrapTextPreferenceDocument(initial, "unsupported-queue", true)).toThrow();
     expect(() => buildQueueWrapTextPreferenceDocument(initial, "intake", "true")).toThrow();
   });
   test("serializes wrapping and page size through the same document writer", async () => {
@@ -756,4 +756,32 @@ describe("queue text wrapping preferences", () => {
     expect(getSavedRequestQueueWrapText(state.userPreferences, "intake")).toBe(true);
     expect(state.userPreferences.preferences.requestQueue.pageSize).toBe(50);
   });
+});
+
+
+test("OI preference edits are independent of the three existing IAO layouts", () => {
+  const { isRequestQueueColumnLayoutKey, buildQueueWrapTextPreferenceDocument } = require("./foiUserPreferenceServices");
+  const current = { schemaVersion: 1, preferences: { requestQueue: { pageSize: 50, columnLayouts: {
+    intake: { widths: { axisRequestId: 160 } },
+    processing: { visibility: { receivedDate: true } },
+    flex: { wrapText: true }
+  } } } };
+  const layout = { order: ["publicationStatus", "axisRequestId"], widths: { axisRequestId: 200 } };
+  const sort = [{ field: "publicationStatus", sort: "asc" }];
+  expect(isRequestQueueColumnLayoutKey("oi")).toBe(true);
+  const saved = buildQueueWrapTextPreferenceDocument(
+    buildQueueSortPreferenceDocument(
+      buildQueueColumnVisibilityPreferenceDocument(
+        buildQueueColumnLayoutPreferenceDocument(current, "oi", layout), "oi", { closedDate: false }
+      ), "oi", sort
+    ), "oi", true
+  );
+  expect(getSavedRequestQueueColumnLayout(saved, "oi")).toEqual({ ...layout, visibility: { closedDate: false }, sortModel: sort, wrapText: true });
+  for (const key of ["intake", "processing", "flex"]) {
+    expect(getSavedRequestQueueColumnLayout(saved, key)).toEqual(current.preferences.requestQueue.columnLayouts[key]);
+  }
+  expect(saved.preferences.requestQueue.pageSize).toBe(50);
+  expect(getSavedRequestQueueColumnLayout(current, "oi")).toBeUndefined();
+  const reset = buildQueueColumnLayoutPreferenceDocument(saved, "oi", null);
+  expect(getSavedRequestQueueColumnLayout(reset, "oi")).toEqual({ sortModel: sort, wrapText: true });
 });

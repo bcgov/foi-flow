@@ -30,3 +30,18 @@ test("stripes alternate logical rows without overriding special state and assign
   expect(queueStripeClass({ index: 1, state: "open", stateClass: "flex--open" })).toBe("");
   expect(queueStripeClass({ index: 1, state: "open", unassignedClass: "not-assigned" })).toBe("");
 });
+
+
+test("OI page counts are numeric and retain zero values", () => {
+  const column = decorateQueueCell({ field: "recordspagecount" });
+  expect(column.align).toBe("right");
+  render(column.renderCell({ value: 0 }));
+  expect(screen.getByText("0").classList.contains("foi-queue-cell-wrap")).toBe(false);
+});
+test("OI publication status and assignee values use the normal wrapping rules", () => {
+  for (const field of ["publicationStatus", "assignedTo", "applicantType"]) {
+    const element = decorateQueueCell({ field }).renderCell({ value: "A longer display value" });
+    expect(element.props.className).toContain("foi-queue-cell-wrap");
+    expect(element.props.title).toBe("A longer display value");
+  }
+});

@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { useDispatch, useSelector, useContext } from "react-redux";
+import { useDispatch, useSelector } from "react-redux";
 import { push } from "connected-react-router";
 import FOI_COMPONENT_CONSTANTS from "../../../../constants/FOI/foiComponentConstants";
 import Grid from "@mui/material/Grid";
@@ -62,7 +62,7 @@ const Dashboard = ({ userDetail }) => {
       <Grid
         container
         direction="row"
-        className="foi-grid-container foi-iao-dashboard"
+        className="foi-grid-container foi-iao-dashboard foi-dashboard-workspace"
         spacing={1}
       >
         <Grid
@@ -211,7 +211,7 @@ const Dashboard = ({ userDetail }) => {
             container
             direction="row"
             spacing={1}
-            className="foi-iao-queue-workspace"
+            className="foi-iao-queue-workspace foi-queue-workspace"
             // className={clsx({
             //   [classes.hidden]: showAdvancedSearch || showEventQueue,
             // })}
@@ -227,6 +227,7 @@ const Dashboard = ({ userDetail }) => {
             container
             direction="row"
             spacing={2}
+            className="foi-queue-workspace"
             sx={{
               marginTop: "2em",
             }}
@@ -242,6 +243,7 @@ const Dashboard = ({ userDetail }) => {
             container
             direction="row"
             spacing={2}
+            className="foi-queue-workspace"
             sx={{
               marginTop: "2em",
             }}
@@ -257,6 +259,7 @@ const Dashboard = ({ userDetail }) => {
             container
             direction="row"
             spacing={2}
+            className="foi-queue-workspace"
             sx={{
               marginTop: "2em",
             }}

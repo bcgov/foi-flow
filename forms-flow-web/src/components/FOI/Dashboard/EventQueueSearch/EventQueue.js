@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, useContext } from "react";
+import React, { useCallback, useEffect, useMemo, useState, useContext } from "react";
 import { DataGrid } from "@mui/x-data-grid";
 import "../dashboard.scss";
 import useStyles from "../CustomStyle";
@@ -22,6 +22,33 @@ import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
 import { CustomFooter } from "../CustomFooter"
 import { ActionContext } from "./ActionContext";
+import clsx from "clsx";
+import QueueColumnSettings from "../QueueColumnSettings";
+import { useQueueWorkspace } from "../useQueueWorkspace";
+import { queueStripeClass } from "../queueCellPresentation";
+import { eventQueueLayoutKey, hasEventDateFilter } from "./EventQueueColumns";
+
+const getRowId = (row) => row.id;
+const sortingOrder = ["asc", "desc"];
+const emptyColumns = [];
+
+const filterFields = [
+    "createdat",
+    "axisRequestId",
+    "creatorFormatted",
+    "assignedToFormatted",
+    "userFormatted",
+    "notification"
+  ];
+
+const ministryFilterFields = [
+    "createdat",
+    "axisRequestId",
+    "creatorFormatted",
+    "ministryAssignedToFormatted",
+    "userFormatted",
+    "notification"
+  ];
 
 const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
   const dispatch = useDispatch();
@@ -35,48 +62,43 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
   const { showEventQueueTable } = useContext(ActionContext);
   const [loading, setLoading] = useState(false);
 
-  const filterFields = [
-    "createdat",
-    "axisRequestId",
-    "creatorFormatted",
-    "assignedToFormatted",
-    "userFormatted",    
-    "notification"
-  ];
-
-  const ministryFilterFields = [
-    "createdat",
-    "axisRequestId",
-    "creatorFormatted",
-    "ministryAssignedToFormatted",
-    "userFormatted",    
-    "notification"
-  ];
-
   const eventQueueParams = useSelector((state) => state.foiRequests.eventQueueParams);
   const rowsState = useSelector((state) => state.foiRequests.eventQueueParams?.rowsState);
-  const sortModel = useSelector((state) => state.foiRequests.eventQueueParams?.sortModel || eventQueueTableInfo.sort);
+  const legacySortModel = useSelector((state) => state.foiRequests.eventQueueParams?.sortModel || eventQueueTableInfo.sort);
 
-  let serverSortModel;
 
   const keyword = useSelector((state) => state.foiRequests.eventQueueParams?.keyword);
   const eventFilter = useSelector((state) => state.foiRequests.eventQueueFilter);
   const dateFilter = useSelector((state) => state.foiRequests.eventQueueParams.dateFilter);
 
-  useEffect(() => {
-    if (!showEventQueueTable) {
-      setLoading(false);
-      return;
-    } 
+  const columns = eventQueueTableInfo?.columns || emptyColumns;
+  const queueKey = eventQueueLayoutKey(isMinistry, eventQueueTableInfo);
+  const { columnPreferences, supported, columnVisibilityModel, handleColumnVisibilityChange,
+    layoutScope, layout, sortPreferences, sortModel, virtualizeRows,
+    flexWorkspace, workspaceExpanded, toggleWorkspace, viewportRef, readability } = useQueueWorkspace({
+    columns, queueKey, userDetail, defaultSortModel: eventQueueTableInfo.sort, legacySortModel, dispatch
+  });
+  const filterLabel = {
+    myRequests: "My requests", All: "My team's requests",
+    watchingRequests: "Watching requests", unassignedRequests: "Unassigned requests"
+  }[eventFilter] || "Event queue";
+  const workspaceSummary = workspaceExpanded
+    ? `Event queue · ${filterLabel}${keyword ? " · Search active" : ""}` : undefined;
+  const rowCount = eventQueue?.meta?.total || 0;
+  const pageSize = rowsState?.pageSize || 100;
+  const gridComponents = useMemo(() => ({
+    Footer: () => <CustomFooter key={pageSize} rowCount={rowCount} defaultSortModel={eventQueueTableInfo.sort} footerFor="queue" preserveSort={supported} />
+  }), [rowCount, pageSize, eventQueueTableInfo, supported]);
+  const getRowClassName = useCallback((params) => supported ? queueStripeClass({ index: params.indexRelativeToCurrentPage }) : "", [supported]);
+  const gridSortModel = useMemo(() => supported ? sortModel : [sortModel[0]], [supported, sortModel]);
 
-    const { dateRangeType, fromDate, toDate } = dateFilter || {};
-    if (!dateRangeType || !fromDate || !toDate) {
+  useEffect(() => {
+    if (!hasEventDateFilter(showEventQueueTable, dateFilter)) {
       setLoading(false);
       return;
     }
-
-    serverSortModel = updateEventSortModel(sortModel, isMinistry);
-    
+    if (supported && columnPreferences.loading) return;
+    const serverSortModel = updateEventSortModel(sortModel, isMinistry);
     if (isMinistry) {
       dispatch(
         fetchFOIMinistryEventListByPage(
@@ -100,7 +122,7 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
           serverSortModel,
           filterFields,
           keyword,
-          eventFilter, 
+          eventFilter,
           userDetail.preferred_username,
           dateFilter?.dateRangeType,
           dateFilter?.fromDate,
@@ -109,9 +131,8 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
       );
     }
     setLoading(true)
-  }, [rowsState, sortModel, keyword, eventFilter]); 
-  
-  const eventColumnsRef = React.useRef(eventQueueTableInfo?.columns || []);
+  }, [dispatch, rowsState, sortModel, keyword, eventFilter, dateFilter, showEventQueueTable, isMinistry, userDetail.preferred_username, supported, columnPreferences.loading]);
+
 
   const requestFilterChange = (filter) => {
     if (filter === eventFilter) {
@@ -131,12 +152,12 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
 
   const rows = useMemo(() => {
     return eventQueue?.data || [];
-  }, [JSON.stringify(eventQueue)]);
+  }, [eventQueue]);
 
 
   const renderReviewRequest = (e) => {
     let url = ''
-    
+
     if (e.row?.notificationType?.toLowerCase()?.includes('comments')) {
       url = redirectToComments(isMinistry, e.row.rawrequestid, e.row.requestid, e.row.ministryrequestid)
     }
@@ -145,7 +166,7 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
     }
     else {
       url = redirectToRequestView(isMinistry, e.row.rawrequestid, e.row.requestid, e.row.ministryrequestid)
-    }    
+    }
     dispatch(push(url));
 
   }
@@ -186,9 +207,18 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
     }
     else {
       url = `/foi/foirequests/${requestid}/ministryrequest/${ministryrequestid}/records`
-    }   
+    }
     return url;
   }
+
+  const changeSort = sortPreferences.changeSort;
+  const handleSortChange = useCallback((model) => {
+    if (!model) return;
+    if (supported) changeSort(model);
+    else if (model.length) dispatch(setEventQueueParams({ ...eventQueueParams, sortModel: model }));
+  }, [supported, changeSort, dispatch, eventQueueParams]);
+  const handlePageChange = useCallback((newPage) => dispatch(setEventQueueParams({ ...eventQueueParams, rowsState: { ...rowsState, page: newPage } })), [dispatch, eventQueueParams, rowsState]);
+  const handlePageSizeChange = useCallback((newPageSize) => dispatch(setEventQueueParams({ ...eventQueueParams, rowsState: { ...rowsState, page: 0, pageSize: newPageSize } })), [dispatch, eventQueueParams, rowsState]);
 
   if (eventQueue === null && loading) {
     return (
@@ -198,18 +228,11 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
     );
   }
 
-  const handleSortChange = (model) => {
-    if (model.length === 0) {
-      return;
-    }
-    dispatch(setEventQueueParams({...eventQueueParams, sortModel: model}));
-  };
-
   return (
     <>
     { loading && (
       <>
-        <Grid item container alignItems="center" xs={12}>
+        <Grid item container alignItems="center" xs={12} className="foi-queue-search-controls">
           <Paper
             component={Grid}
             sx={{
@@ -235,7 +258,7 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
                 backgroundColor: "rgba(56,89,138,0.1)",
               }}
             >
-              <label className="hideContent" for="filter">Search in Queue</label>
+              <label className="hideContent" htmlFor="filter">Search in Queue</label>
               <InputBase
                 id="filter"
                 placeholder="Search in Queue ..."
@@ -295,43 +318,68 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
             </Grid>
           </Paper>
         </Grid>
-        <Grid item xs={12} style={{ minHeight: 300 }} className={classes.root}>      
-          <DataGrid
-            autoHeight
-            className="foi-data-grid"
-            getRowId={(row) => row.id}
-            rows={rows}
-            columns={eventColumnsRef.current}
-            rowHeight={30}
-            headerHeight={50}
-            rowCount={eventQueue?.meta?.total || 0}
-            pageSize={rowsState?.pageSize}
-            hideFooterSelectedRowCount={true}
-            disableColumnMenu={true}
-            pagination
-            paginationMode="server"
-            page={rowsState?.page}
-            onPageChange={(newPage) => dispatch(setEventQueueParams({...eventQueueParams, rowsState: {...rowsState, page: newPage}}))}
-            onPageSizeChange={(newpageSize) =>
-              dispatch(setEventQueueParams({...eventQueueParams, rowsState: {...rowsState, pageSize: newpageSize}}))
-            }
-            components={{
-              Footer: ()=> <CustomFooter rowCount={eventQueue?.meta?.total || 0} defaultSortModel={eventQueueTableInfo.sort} footerFor={"queue"}></CustomFooter>
-            }}
-            sortingOrder={["asc", "desc"]}
-            sortModel={[sortModel[0]]}
-            sortingMode={"server"}
-            onSortModelChange={(model) => {
-              if (model) {
-                handleSortChange(model);
-              }
-            }}
-            onRowClick={renderReviewRequest}
-            loading={isEventsLoading}
+      {supported && (
+        <Grid item xs={12}>
+          <QueueColumnSettings
+            key={layoutScope}
+            columns={columns}
+            sortModel={sortModel}
+            preferences={columnPreferences}
+            sortPreferences={sortPreferences}
+            readability={readability}
+            sizing={layout.sizing}
+            resizeToWidth={layout.resizeToWidth}
+            workspaceExpanded={workspaceExpanded}
+            onToggleWorkspace={flexWorkspace ? toggleWorkspace : undefined}
+            workspaceSummary={workspaceSummary}
           />
         </Grid>
+      )}
+      <Grid item xs={12} ref={viewportRef} style={{ minHeight: flexWorkspace ? undefined : 300, minWidth: 0,
+        ...(virtualizeRows && !flexWorkspace ? { height: "var(--foi-queue-viewport-height, clamp(320px, 55vh, 520px))" } : {}) }}
+        className={clsx(classes.root, supported && "foi-queue-layout", virtualizeRows && "foi-queue-viewport",
+          flexWorkspace && "foi-queue-flex", workspaceExpanded && "foi-queue-expanded")}
+        data-foi-fit-width={process.env.NODE_ENV === "development" && supported ? layout.viewportWidth || undefined : undefined}
+        onPointerDownCapture={layout.onPointerDownCapture} onClickCapture={layout.onClickCapture}
+        onDoubleClickCapture={layout.onDoubleClickCapture} onKeyDownCapture={layout.onKeyDownCapture}
+        >
+        <DataGrid
+          autoHeight={!virtualizeRows}
+          className={clsx("foi-data-grid", supported && readability.wrapText && "foi-queue-wrap")}
+          getRowId={getRowId}
+          rows={rows}
+          columns={layout.gridColumns}
+          rowHeight={supported && readability.wrapText ? 46 : 30}
+          headerHeight={supported ? 58 : 50}
+          rowCount={rowCount}
+          pageSize={pageSize}
+          hideFooterSelectedRowCount={true}
+          disableColumnMenu={true}
+          pagination
+          paginationMode="server"
+          page={rowsState?.page || 0}
+          onPageChange={handlePageChange}
+          onPageSizeChange={handlePageSizeChange}
+          {...(supported && {
+            columnVisibilityModel,
+            onColumnVisibilityModelChange: handleColumnVisibilityChange
+          })}
+          components={gridComponents}
+          sortingOrder={sortingOrder}
+          sortModel={gridSortModel}
+          sortingMode={"server"}
+          onSortModelChange={handleSortChange}
+          getRowClassName={getRowClassName}
+          onRowClick={renderReviewRequest}
+          loading={isEventsLoading}
+        />
+        {supported && <>
+          <div ref={layout.dragGhostRef} aria-hidden="true" hidden className="foi-queue-drag-ghost" />
+          <div ref={layout.dropIndicatorRef} aria-hidden="true" hidden className="foi-queue-drop-indicator" />
+        </>}
+      </Grid>
       </>
-    )} 
+    )}
     </>
   );
 };

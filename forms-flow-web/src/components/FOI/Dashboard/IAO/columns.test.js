@@ -1,5 +1,5 @@
 import { getTableInfo } from "./columns";
-import { getDefaultColumnVisibility } from "../columnPreferences";
+import { getDefaultColumnVisibility, normalizeColumnLayout } from "../columnPreferences";
 
 const fields = (columns) => columns.map((column) => column.field);
 const visibleByDefault = (columns) =>
@@ -45,7 +45,18 @@ describe("IAO queue column catalogs", () => {
     expect(getTableInfo(["Scanning Team"]).sort[0].field).toBe("defaultSorting");
   });
 
-  it("keeps OI columns fixed for the POC", () => {
-    expect(getTableInfo(["OI Team"]).queueKey).toBeUndefined();
+  it("enables OI with an independent key and its original visible columns", () => {
+    const { columns, queueKey, sort } = getTableInfo(["OI Team"]);
+    expect(queueKey).toBe("oi");
+    expect(sort).toEqual([{ field: "defaultSorting", sort: "asc" }]);
+    expect(visibleByDefault(columns)).toEqual([
+      "axisRequestId", "currentState", "reportPeriod", "recordspagecount",
+      "publicationStatus", "closedDate", "publicationDate", "assignedTo", "applicantType"
+    ]);
+    expect(fields(columns.filter((c) => c.hideable === false))).toEqual(["axisRequestId"]);
+    expect(columns.find((c) => c.field === "reportPeriod").sortable).toBe(false);
+    const layout = normalizeColumnLayout(columns, { visibility: { axisRequestId: false, publicationStatus: false } });
+    expect(layout.visibility.axisRequestId).toBe(true);
+    expect(layout.visibility.publicationStatus).toBe(false);
   });
 });

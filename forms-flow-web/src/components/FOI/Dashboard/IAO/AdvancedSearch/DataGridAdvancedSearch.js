@@ -1,5 +1,5 @@
 import React, { useEffect, useContext, useState } from "react";
-import { DataGrid } from '@mui/x-data-grid';
+import QueueSearchResultsGrid from "../../QueueSearchResultsGrid";
 import "../../dashboard.scss";
 import useStyles from "../../CustomStyle";
 import { useSelector, useDispatch } from "react-redux";
@@ -21,7 +21,6 @@ import {
 } from "../../utils";
 import { ActionContext } from "./ActionContext";
 import {
-  ConditionalComponent,
   isProcessingTeam,
   isFlexTeam,
   isIntakeTeam,
@@ -539,6 +538,7 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
 
   const defaultTableInfo = {
     columns: IntakeTeamColumns,
+    queueKey: "iaoAdvancedIntake",
     sort: [
       { field: "currentState", sort: "desc" },
       // { field: "receivedDateUF", sort: "desc" },
@@ -568,6 +568,7 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
     if (isProcessingTeam(userGroups)) {
       tableInfo = {
         columns: ProcessingTeamColumns,
+        queueKey: "iaoAdvancedProcessing",
         sort: [
           { field: "currentState", sort: "desc" },
           // { field: "receivedDateUF", sort: "desc" },
@@ -578,6 +579,7 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
     if (isFlexTeam(userGroups)) {
       tableInfo = {
         columns: FlexTeamColumns,
+        queueKey: "iaoAdvancedFlex",
         sort: [
           { field: "currentState", sort: "desc" },
           // { field: "receivedDateUF", sort: "desc" },
@@ -589,27 +591,15 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
     }
 
     if (isOITeam(userGroups)) {
-      defaultTableInfo.columns = OITeamColumns;
-      defaultTableInfo.sort = [
-        { field: "receivedDate", sort: "desc" },  // Default sorting for OI team
-      ];
-      tableInfo = defaultTableInfo;
+      tableInfo = { ...defaultTableInfo, columns: OITeamColumns, queueKey: "iaoAdvancedOi",
+        sort: [{ field: "receivedDate", sort: "desc" }] };
     }
 
-    if (searchResults?.data.filter(r => r.currentState === 'Closed').length > 0) {
-      return {
-        ...tableInfo, columns: [...tableInfo.columns, {
-          field: "closereason",
-          headerName: "CLOSE REASON",
-          headerAlign: "left",
-          renderCell: hyperlinkRenderCell,
-          cellClassName: 'foi-advanced-search-result-cell',
-          flex: 1,
-        }]
-      }
-    }
-
-    return tableInfo;
+    return { ...tableInfo, columns: [...tableInfo.columns, {
+      field: "closereason", headerName: "CLOSE REASON", headerAlign: "left",
+      renderCell: hyperlinkRenderCell, cellClassName: "foi-advanced-search-result-cell", flex: 1,
+      hideByDefault: !searchResults?.data?.some(row => row.currentState === "Closed")
+    }] };
   };
   const tableInfo = getTableInfo(user.groups);
 
@@ -682,20 +672,13 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
     );
   }
 
+  if (!queryData) return null;
   return (
-    <ConditionalComponent condition={!!queryData}>
-      <Grid
-        item
-        xs={12}
-        className={classes.root}
-        container
-        direction="row"
-        spacing={1}
-      >
-        <Grid item xs={12}>
+      <>
+        <Grid item xs={12} className="foi-queue-search-controls">
           <h4 className="foi-request-queue-text">Search Results</h4>
         </Grid>
-        <Grid item xs={3}>
+        <Grid item xs={12}>
           <Stack direction="row" sx={{ overflowX: "hidden" }} spacing={1}>
             <ClickableChip
               id="advancedsearchresults"
@@ -717,19 +700,17 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
             />
           </Stack>
         </Grid>
-        <Grid item xs={12} style={{ minHeight: 300 }}>
           {(foiadvsearchfilter === "foimod") ?
             // FOI MOD Search results
-            <DataGrid
-              autoHeight
+            <QueueSearchResultsGrid key={tableInfo.queueKey} queueKey={tableInfo.queueKey} userDetail={userDetail}
+              workspaceSummary="FOI MOD search results" workspaceClassName={classes.root}
               className="foi-data-grid"
               getRowId={(row) => `${row.idNumber}-${row.id}`}
               rows={searchResults?.data || []}
               columns={columnsRef}
-              rowHeight={30}
-              headerHeight={50}
               rowCount={searchResults?.meta?.total || 0}
               pageSize={rowsState.pageSize}
+              page={rowsState.page}
               // rowsPerPageOptions={[10]}
               hideFooterSelectedRowCount={true}
               disableColumnMenu={true}
@@ -765,16 +746,15 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
 
             /> :
             // Historical Search results
-            <DataGrid
-              autoHeight
+            <QueueSearchResultsGrid key="iaoHistorical" queueKey="iaoHistorical" userDetail={userDetail}
+              workspaceSummary="Historical AXIS search results" workspaceClassName={classes.root}
               className="foi-data-grid"
               getRowId={(row) => row.axisrequestid}
               rows={searchHistoricalSearchResults?.results || []}
               columns={historiccolumnsRef?.current}
-              rowHeight={30}
-              headerHeight={50}
               rowCount={searchHistoricalSearchResults?.count || 0}
               pageSize={historicrowsState.pageSize}
+              page={historicrowsState.page}
               // rowsPerPageOptions={[10]}
               hideFooterSelectedRowCount={true}
               disableColumnMenu={true}
@@ -804,9 +784,7 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
 
             />
           }
-        </Grid>
-      </Grid>
-    </ConditionalComponent>
+      </>
   );
 };
 

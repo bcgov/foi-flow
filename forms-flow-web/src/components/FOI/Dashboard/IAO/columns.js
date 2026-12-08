@@ -357,6 +357,7 @@ const OITeamColumns = [
   {
     field: "axisRequestId",
     headerName: "ID NUMBER",
+    hideable: false,
     minWidth: 160,
     headerAlign: "left",
     valueGetter: (params) => params.row.requestType == "PD" && !params.row.axisRequestId ?
@@ -423,7 +424,7 @@ const OITeamColumns = [
 const defaultSort = [{ field: "defaultSorting", sort: "asc" }];
 
 // queueKey identifies the queue for saved column preferences (IMP-02).
-// OI keeps fixed columns for the POC, so it has no queueKey.
+// Each supported catalog has its own persisted layout, including OI.
 const buildTableInfo = (columns, queueKey, sort = defaultSort) => ({
   columns,
   queueKey,
@@ -447,7 +448,7 @@ const getTableInfo = (userGroups) => {
   }
 
   if (isOITeam(userGroups)) {
-    return buildTableInfo(OITeamColumns, undefined);
+    return buildTableInfo(OITeamColumns, "oi");
   }
 
   return buildTableInfo(undefined, undefined);

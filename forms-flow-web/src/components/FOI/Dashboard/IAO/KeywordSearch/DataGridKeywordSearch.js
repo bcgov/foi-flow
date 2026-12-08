@@ -1,5 +1,5 @@
 import React, { useEffect, useContext, useState } from "react";
-import { DataGrid } from '@mui/x-data-grid';
+import QueueSearchResultsGrid from "../../QueueSearchResultsGrid";
 import "../../dashboard.scss";
 import useStyles from "../../CustomStyle";
 import { useSelector, useDispatch } from "react-redux";
@@ -14,9 +14,6 @@ import {
   formatRequestType
 } from "../../utils";
 import { ActionContext } from "./ActionContext";
-import {
-  ConditionalComponent
-} from "../../../../../helper/FOI/helper";
 import clsx from "clsx";
 import { push } from "connected-react-router";
 import { KeywordSearchFooter } from "./KeywordSearchFooter";
@@ -263,31 +260,22 @@ const DataGridKeywordSearch = ({ userDetail }) => {
     );
   }
 
+  if (!queryData) return null;
   return (
-    <ConditionalComponent condition={!!queryData}>
-      <Grid
-        item
-        xs={12}
-        className={classes.root}
-        container
-        direction="row"
-        spacing={1}
-      >
-        <Grid item xs={12}>
+      <>
+        <Grid item xs={12} className="foi-queue-search-controls">
           <h4 className="foi-request-queue-text">Search Results</h4>
         </Grid>
-        <Grid item xs={12} style={{ minHeight: 300 }}>
-          <DataGrid
-            autoHeight
+          <QueueSearchResultsGrid key="iaoKeyword" queueKey="iaoKeyword" userDetail={userDetail}
+            workspaceSummary="Keyword search results" workspaceClassName={classes.root}
             className="foi-data-grid"
             getRowId={(row) => row.requestnumber}
             //rows={searchResults || []}
             rows={rows} // Display only the current page's rows
             columns={columnsRef?.current}
-            rowHeight={30}
-            headerHeight={50}
             rowCount={searchResults?.length || 0}
             pageSize={rowsState.pageSize}
+            page={rowsState.page}
             // rowsPerPageOptions={[10]}
             hideFooterSelectedRowCount={true}
             disableColumnMenu={true}
@@ -320,9 +308,7 @@ const DataGridKeywordSearch = ({ userDetail }) => {
             }
             loading={searchLoading}
           />
-        </Grid>
-      </Grid>
-    </ConditionalComponent>
+      </>
   );
 };
 

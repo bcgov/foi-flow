@@ -1,7 +1,7 @@
 import React from "react";
 
-const wrappedFields = new Set(["applicantName", "onBehalfFormatted", "applicantcategory", "currentState", "assignedToFormatted", "requestType"]);
-const numericFields = new Set(["requestpagecount", "extensions", "DaysLeftValue"]);
+const wrappedFields = new Set(["applicantName", "onBehalfFormatted", "applicantcategory", "currentState", "assignedToFormatted", "requestType", "publicationStatus", "assignedTo", "applicantType", "ministryAssignedToFormatted", "creatorFormatted", "userFormatted"]);
+const numericFields = new Set(["requestpagecount", "recordspagecount", "extensions", "DaysLeftValue"]);
 
 // Leave custom renderers (flags, ministry tooltips, ID, page-count details)
 // intact. For ordinary values, use the same formatted value MUI displays,

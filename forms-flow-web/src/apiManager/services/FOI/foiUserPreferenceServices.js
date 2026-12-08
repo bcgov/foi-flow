@@ -86,7 +86,7 @@ export const buildQueuePageSizePreferenceDocument = (
 const asRecord = (value) =>
   value && typeof value === "object" && !Array.isArray(value) ? value : {};
 
-const columnLayoutQueueKeys = new Set(["intake", "processing", "flex"]);
+const columnLayoutQueueKeys = new Set(["intake", "processing", "flex", "oi", "ministry", "iaoEvent", "ministryEvent", "iaoAdvancedIntake", "iaoAdvancedProcessing", "iaoAdvancedFlex", "iaoAdvancedOi", "iaoHistorical", "ministryAdvanced", "iaoKeyword"]);
 
 export const isRequestQueueColumnLayoutKey = (queueKey) =>
   columnLayoutQueueKeys.has(queueKey);
