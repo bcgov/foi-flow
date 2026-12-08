@@ -46,7 +46,7 @@ export const PreviewModal = React.memo(({
   //get template
   const rootpath = OSS_S3_BUCKET_FULL_PATH
   const templatePath = "/TEMPLATES/EMAILS/header_footer_template.html";
-  const [template, setTemplate] = useState("");
+  const [template, setTemplate] = useState("{{content}}");
   const fileInfoList = [{
     filename: "header_footer_template.html",
     s3sourceuri: rootpath+templatePath
