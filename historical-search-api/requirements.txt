@@ -29,7 +29,7 @@ requests==2.31.0
 rsa==4.7.2
 six==1.15.0
 thrift==0.13.0
-pyjwt==2.4.0
+pyjwt==2.15.0
 secure==0.3.0
 pyhumps==1.6.1
 
