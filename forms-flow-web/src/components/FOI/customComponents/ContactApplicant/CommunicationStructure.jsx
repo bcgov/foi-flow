@@ -312,11 +312,19 @@ const CommunicationStructure = ({
     const toastID = toast.loading(`Downloading correspondence ${correspondence.category == "draft" ? "draft" : ""}...`);
     try {
       const response = await getOSSHeaderDetails(fileInfoList, dispatch);
+      let failed = 0;
       for (let header of response.data) {
         await getFileFromS3(header, (_err, res) => {
+          if (_err) {
+            failed++;
+            return;
+          }
           let blob = new Blob([res.data], {type: "application/octet-stream"});
           blobs.push({name: `attachment - ${header.filename}`, lastModified: res.headers['last-modified'], input: blob})
         });
+      }
+      if (failed > 0) {
+        throw new Error(`${failed} attachment(s) could not be downloaded`);
       }
       toast.update(toastID, {
         render: `Correspondence ${correspondence.category == "draft" ? "draft " : ""}download complete`,

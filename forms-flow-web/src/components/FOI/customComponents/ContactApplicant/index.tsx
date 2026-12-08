@@ -274,13 +274,18 @@ export const ContactApplicant = ({
 
     try {
       const response = await getOSSHeaderDetails(fileInfoList, dispatch);
+      let failed = false;
       for (let header of response.data) {
         await getFileFromS3(header, (_err: any, res: any) => {
+          if (_err) {
+            failed = true;
+            return;
+          }
           let blob = new Blob([res.data], { type: "application/octet-stream" });
           blobs.push({ name: folderName + '/' + header.filename, lastModified: res.headers['last-modified'], input: blob })
         });
       }
-      return { folder: folderName, status: 'success' }
+      return { folder: folderName, status: failed ? 'failed' : 'success' }
     } catch (error) {
       console.log(error)
       return { folder: folderName, status: 'failed' }
@@ -351,16 +356,24 @@ export const ContactApplicant = ({
       }
     })
     let blobs: any = [];
+    let failed = 0;
     try {
       const response = await getOSSHeaderDetails(fileInfoList, dispatch);
       for (let header of response.data) {
         await getFileFromS3(header, (_err: any, res: any) => {
+          if (_err) {
+            failed++;
+            return;
+          }
           let blob = new Blob([res.data], { type: "application/octet-stream" });
           blobs.push({ name: header.filename, lastModified: res.headers['last-modified'], input: blob })
         });
       }
     } catch (error) {
       console.log(error)
+    }
+    if (failed > 0) {
+      toast.error(`${failed} attachment(s) could not be downloaded and were left out of the export.`)
     }
 
     let newData = {

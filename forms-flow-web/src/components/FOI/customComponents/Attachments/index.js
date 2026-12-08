@@ -226,8 +226,10 @@ export const AttachmentSection = ({
     getFOIS3DocumentPreSignedUrl(file.documentpath.split('/').slice(4).join('/'), ministryId, dispatch, (err, res) => {
       if (!err) {
         getFileFromS3({ filepath: res }, (_err, response) => {
-          let blob = new Blob([response.data], { type: "application/octet-stream" });
-          saveAs(blob, file.filename)
+          if (!_err) {
+            let blob = new Blob([response.data], { type: "application/octet-stream" });
+            saveAs(blob, file.filename)
+          }
           toast.update(toastID, {
             render: _err ? "File download failed" : "Download complete",
             type: _err ? "error" : "success",

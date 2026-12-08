@@ -46,7 +46,7 @@ export const PreviewModal = React.memo(({
   //get template
   const rootpath = OSS_S3_BUCKET_FULL_PATH
   const templatePath = "/TEMPLATES/EMAILS/header_footer_template.html";
-  const [template, setTemplate] = useState("");
+  const [template, setTemplate] = useState("{{content}}");
   const fileInfoList = [{
     filename: "header_footer_template.html",
     s3sourceuri: rootpath+templatePath
@@ -59,6 +59,11 @@ export const PreviewModal = React.memo(({
       if (!err) {
         res.map(async (header: any, _index: any) => {
           getFileFromS3(header, async (_err: any, response: any) => {
+            if (_err) {
+              // Render the preview without the header/footer template.
+              console.log("Could not load the email header/footer template", _err);
+              return;
+            }
             let html = await new Response(response.data).text();
             html = replaceFFAUrlLogo(html, logo);
             setTemplate( `${html}` );
