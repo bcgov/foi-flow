@@ -74,18 +74,22 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
   const columns = eventQueueTableInfo?.columns || emptyColumns;
   const queueKey = eventQueueLayoutKey(isMinistry, eventQueueTableInfo);
   const { columnPreferences, supported, columnVisibilityModel, handleColumnVisibilityChange,
-    layoutScope, layout, sortPreferences, sortModel, virtualizeRows,
+    persistPageSize, layoutScope, layout, sortPreferences, sortModel, virtualizeRows,
     flexWorkspace, workspaceExpanded, toggleWorkspace, viewportRef, readability } = useQueueWorkspace({
-    columns, queueKey, userDetail, defaultSortModel: eventQueueTableInfo.sort, legacySortModel, dispatch
+    columns, queueKey, queueFilter: eventFilter, legacyPageSize: rowsState?.pageSize, userDetail, defaultSortModel: eventQueueTableInfo.sort, legacySortModel, dispatch
   });
   const filterLabel = {
     myRequests: "My requests", All: "My team's requests",
     watchingRequests: "Watching requests", unassignedRequests: "Unassigned requests"
   }[eventFilter] || "Event queue";
-  const workspaceSummary = workspaceExpanded
-    ? `Event queue · ${filterLabel}${keyword ? " · Search active" : ""}` : undefined;
+  const workspaceSummary = `Event queue · ${filterLabel}${workspaceExpanded && keyword ? " · Search active" : ""}`;
   const rowCount = eventQueue?.meta?.total || 0;
-  const pageSize = rowsState?.pageSize || 100;
+  const pageSize = Number(columnPreferences.pageSize ?? rowsState?.pageSize) || 100;
+  const page = rowsState?.page || 0;
+  const pageSizeReady = !columnPreferences.canPersist || Number(rowsState?.pageSize) === pageSize;
+  useEffect(() => {
+    if (!pageSizeReady) dispatch(setEventQueueParams({ ...eventQueueParams, rowsState: { ...rowsState, page: 0, pageSize } }));
+  }, [pageSizeReady, dispatch, eventQueueParams, rowsState, pageSize]);
   const gridComponents = useMemo(() => ({
     Footer: () => <CustomFooter key={pageSize} rowCount={rowCount} defaultSortModel={eventQueueTableInfo.sort} footerFor="queue" preserveSort={supported} />
   }), [rowCount, pageSize, eventQueueTableInfo, supported]);
@@ -97,13 +101,13 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
       setLoading(false);
       return;
     }
-    if (supported && columnPreferences.loading) return;
+    if ((supported && columnPreferences.loading) || !pageSizeReady) return;
     const serverSortModel = updateEventSortModel(sortModel, isMinistry);
     if (isMinistry) {
       dispatch(
         fetchFOIMinistryEventListByPage(
-          rowsState.page + 1,
-          rowsState.pageSize,
+          page + 1,
+          pageSize,
           serverSortModel,
           ministryFilterFields,
           keyword,
@@ -117,8 +121,8 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
     } else {
       dispatch(
         fetchFOIEventListByPage(
-          rowsState.page + 1,
-          rowsState.pageSize,
+          page + 1,
+          pageSize,
           serverSortModel,
           filterFields,
           keyword,
@@ -131,7 +135,7 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
       );
     }
     setLoading(true)
-  }, [dispatch, rowsState, sortModel, keyword, eventFilter, dateFilter, showEventQueueTable, isMinistry, userDetail.preferred_username, supported, columnPreferences.loading]);
+  }, [dispatch, page, pageSize, pageSizeReady, sortModel, keyword, eventFilter, dateFilter, showEventQueueTable, isMinistry, userDetail.preferred_username, supported, columnPreferences.loading]);
 
 
   const requestFilterChange = (filter) => {
@@ -218,7 +222,11 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
     else if (model.length) dispatch(setEventQueueParams({ ...eventQueueParams, sortModel: model }));
   }, [supported, changeSort, dispatch, eventQueueParams]);
   const handlePageChange = useCallback((newPage) => dispatch(setEventQueueParams({ ...eventQueueParams, rowsState: { ...rowsState, page: newPage } })), [dispatch, eventQueueParams, rowsState]);
-  const handlePageSizeChange = useCallback((newPageSize) => dispatch(setEventQueueParams({ ...eventQueueParams, rowsState: { ...rowsState, page: 0, pageSize: newPageSize } })), [dispatch, eventQueueParams, rowsState]);
+  const handlePageSizeChange = useCallback((newPageSize) => {
+    if (Number(newPageSize) === pageSize) return;
+    if (supported) persistPageSize(newPageSize);
+    dispatch(setEventQueueParams({ ...eventQueueParams, rowsState: { ...rowsState, page: 0, pageSize: Number(newPageSize) } }));
+  }, [dispatch, eventQueueParams, rowsState, supported, persistPageSize, pageSize]);
 
   if (eventQueue === null && loading) {
     return (
@@ -357,7 +365,7 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
           disableColumnMenu={true}
           pagination
           paginationMode="server"
-          page={rowsState?.page || 0}
+          page={pageSizeReady ? page : 0}
           onPageChange={handlePageChange}
           onPageSizeChange={handlePageSizeChange}
           {...(supported && {

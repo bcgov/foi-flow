@@ -70,16 +70,20 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
   const { columnPreferences, supported, columnVisibilityModel, handleColumnVisibilityChange,
     persistPageSize, layoutScope, layout, sortPreferences, sortModel, virtualizeRows,
     flexWorkspace, workspaceExpanded, toggleWorkspace, viewportRef, readability } = useQueueWorkspace({
-    columns, queueKey, userDetail, defaultSortModel: tableInfo.sort, legacySortModel, dispatch
+    columns, queueKey, queueFilter: requestFilter, legacyPageSize: rowsState?.pageSize, userDetail, defaultSortModel: tableInfo.sort, legacySortModel, dispatch
   });
   const filterLabel = {
     myRequests: "My requests", All: "My team's requests",
     watchingRequests: "Watching requests", unassignedRequests: "Unassigned requests"
   }[requestFilter] || "Request queue";
-  const workspaceSummary = workspaceExpanded
-    ? `${filterLabel}${keyword ? " · Search active" : ""}` : undefined;
+  const workspaceSummary = `${filterLabel}${workspaceExpanded && keyword ? " · Search active" : ""}`;
   const rowCount = requestQueue?.meta?.total || 0;
-  const pageSize = rowsState?.pageSize || 100;
+  const pageSize = Number(columnPreferences.pageSize ?? rowsState?.pageSize) || 100;
+  const page = rowsState?.page || 0;
+  const pageSizeReady = !columnPreferences.canPersist || Number(rowsState?.pageSize) === pageSize;
+  useEffect(() => {
+    if (!pageSizeReady) dispatch(setQueueParams({ ...queueParams, rowsState: { ...rowsState, page: 0, pageSize } }));
+  }, [pageSizeReady, dispatch, queueParams, rowsState, pageSize]);
   // Previously the footer component type changed on every pointer frame,
   // forcing React to unmount/remount it. Retain the existing page-size remount
   // behavior (NativeSelect uses defaultValue) but not on preview renders.
@@ -97,13 +101,13 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
 
   useEffect(() => {
     // Do not request default-sorted rows before saved sorting is hydrated.
-    if (supported && columnPreferences.loading) return;
+    if ((supported && columnPreferences.loading) || !pageSizeReady) return;
     let serverSortModel = updateSortModel(sortModel);
     // page+1 here, because initial page value is 0 for mui-data-grid
     dispatch(
       fetchFOIRequestListByPage(
-        rowsState.page + 1,
-        rowsState.pageSize,
+        page + 1,
+        pageSize,
         serverSortModel,
         filterFields,
         keyword,
@@ -111,7 +115,7 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
         userDetail?.preferred_username
       )
     );
-  }, [dispatch, rowsState, sortModel, keyword, requestFilter, filterFields, userDetail, supported, queueKey, columnPreferences.loading]);
+  }, [dispatch, page, pageSize, pageSizeReady, sortModel, keyword, requestFilter, filterFields, userDetail, supported, queueKey, columnPreferences.loading]);
 
 
   const rows = useMemo(() => {
@@ -200,10 +204,11 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
     dispatch(setQueueParams({ ...queueParams, rowsState: { ...rowsState, page: newPage } }));
   }, [dispatch, queueParams, rowsState]);
   const handlePageSizeChange = useCallback((newpageSize) => {
-    dispatch(setQueueParams({ ...queueParams, rowsState: { ...rowsState, page: 0, pageSize: newpageSize } }));
+    if (Number(newpageSize) === pageSize) return;
     if (supported) persistPageSize(newpageSize);
     else dispatch(saveRequestQueuePageSize(newpageSize));
-  }, [dispatch, queueParams, rowsState, supported, persistPageSize]);
+    dispatch(setQueueParams({ ...queueParams, rowsState: { ...rowsState, page: 0, pageSize: Number(newpageSize) } }));
+  }, [dispatch, queueParams, rowsState, supported, persistPageSize, pageSize]);
   const gridSortModel = useMemo(() => supported ? sortModel : [sortModel[0]], [supported, sortModel]);
 
   if (requestQueue === null) {
@@ -353,7 +358,7 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
           disableColumnMenu={true}
           pagination
           paginationMode="server"
-          page={rowsState?.page || 0}
+          page={pageSizeReady ? page : 0}
           onPageChange={handlePageChange}
           onPageSizeChange={handlePageSizeChange}
           {...(supported && {

@@ -1,5 +1,6 @@
 import React, { useCallback } from "react";
 import { useSelector } from "react-redux";
+import { getQueueFilterLayoutKey } from "../../../apiManager/services/FOI/foiUserPreferenceServices";
 import { useQueueColumnPreferences } from "./useQueueColumnPreferences";
 import { useQueueLayoutInteractions } from "./useQueueLayoutInteractions";
 import { useQueueSortPreferences } from "./useQueueSortPreferences";
@@ -8,9 +9,10 @@ import { useQueueViewport } from "./useQueueViewport";
 
 // Common preference, interaction and viewport wiring. Callers retain their
 // own data source, sort mapping, row rendering and authorization paths.
-export const useQueueWorkspace = ({ columns, queueKey, userDetail, defaultSortModel, legacySortModel, dispatch, manageSort = true }) => {
+export const useQueueWorkspace = ({ columns, queueKey: baseQueueKey, queueFilter, legacyPageSize, userDetail, defaultSortModel, legacySortModel, dispatch, manageSort = true }) => {
+  const queueKey = queueFilter === undefined ? baseQueueKey : getQueueFilterLayoutKey(baseQueueKey, queueFilter);
   const preferenceState = useSelector((state) => state.userPreferences);
-  const columnPreferences = useQueueColumnPreferences({ columns, queueKey, userDetail, preferenceState, dispatch });
+  const columnPreferences = useQueueColumnPreferences({ columns, queueKey, userDetail, preferenceState, dispatch, legacyPageSize });
   const { supported, columnVisibilityModel, handleColumnVisibilityChange, persistPageSize } = columnPreferences;
   const layoutScope = JSON.stringify([userDetail?.sub ?? userDetail?.preferred_username, queueKey]);
   const layout = useQueueLayoutInteractions({ columns, preferences: columnPreferences, scope: layoutScope });
@@ -38,7 +40,7 @@ export const useQueueWorkspace = ({ columns, queueKey, userDetail, defaultSortMo
     setExpandedScope((previous) => previous === layoutScope ? null : layoutScope);
   }, [layoutScope]);
   const viewportRef = useQueueViewport(layout.gridRef, virtualizeRows && !flexWorkspace);
-  const readability = useQueueReadability({ scope: layoutScope, queueKey, preferenceState,
+  const readability = useQueueReadability({ scope: layoutScope, queueKey, preferenceState, user: userDetail?.sub ?? userDetail?.preferred_username,
     canPersist: columnPreferences.canPersist, dispatch });
   return { columnPreferences, supported, columnVisibilityModel, handleColumnVisibilityChange,
     persistPageSize, layoutScope, layout, sortPreferences: manageSort ? sortPreferences : undefined, sortModel, virtualizeRows,

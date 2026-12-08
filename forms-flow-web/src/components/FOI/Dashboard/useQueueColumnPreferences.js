@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useScopedQueueEdit } from "./useScopedQueueEdit";
 import {
   normalizeColumnLayout, getColumnLayoutOverrides, columnLayoutsEqual,
   isColumnResizable, clampColumnWidth, moveVisibleColumn
@@ -8,20 +9,18 @@ import {
   isRequestQueueColumnLayoutKey,
   reloadUserPreferences,
   saveRequestQueueColumnLayout,
-  saveRequestQueuePageSize
+  saveRequestQueuePageSize, isFilteredQueueLayoutKey, getSavedFilteredQueuePageSize, saveFilteredQueuePageSize
 } from "../../../apiManager/services/FOI/foiUserPreferenceServices";
 
 export const useQueueColumnPreferences = ({
-  columns, queueKey, userDetail, preferenceState, dispatch
+  columns, queueKey, userDetail, preferenceState, dispatch, legacyPageSize
 }) => {
   const user = userDetail?.sub ?? userDetail?.preferred_username;
   const supported = isRequestQueueColumnLayoutKey(queueKey);
   const scope = JSON.stringify([user, queueKey]);
   const mounted = useRef(false);
   const currentScope = useRef(scope);
-  const currentUser = useRef(user);
   currentScope.current = scope;
-  currentUser.current = user;
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -64,12 +63,7 @@ export const useQueueColumnPreferences = ({
   const normalizedServerKey = JSON.stringify(normalizeColumnLayout(columns, saved));
   const serverModel = useMemo(() => JSON.parse(normalizedServerKey), [normalizedServerKey]);
 
-  const [edit, setEdit] = useState(null);
-  const latestEdit = useRef(null);
-  useEffect(() => {
-    latestEdit.current = null;
-    setEdit(null);
-  }, [scope]);
+  const [edit, setEdit, getEdit] = useScopedQueueEdit(scope, user);
   const activeEdit = canPersist && edit?.scope === scope ? edit : null;
   const layoutKey = JSON.stringify(activeEdit?.model || serverModel);
   const columnLayout = useMemo(() => JSON.parse(layoutKey), [layoutKey]);
@@ -81,28 +75,25 @@ export const useQueueColumnPreferences = ({
   // page size and reloads. A failed last save restores the server model.
   const persist = useCallback((update, { restore = false, rememberUndo = false, undoModel, force = false } = {}) => {
     if (!canPersist || currentScope.current !== scope || !mounted.current) return;
-    const current = latestEdit.current?.scope === scope
-      ? latestEdit.current.model || serverModel : serverModel;
+    const current = getEdit()?.model || serverModel;
     const nextModel = normalizeColumnLayout(columns, update(current));
     if (!force && !restore && columnLayoutsEqual(nextModel, current)) return;
     const previous = rememberUndo ? current : undoModel;
     const operation = { scope, model: nextModel, saving: true, restore, undoModel: previous };
-    latestEdit.current = operation;
     setEdit(operation);
     const overrides = restore ? null : getColumnLayoutOverrides(columns, nextModel);
     const settle = (savedDocument) => {
-      if (latestEdit.current !== operation) return;
+      if (getEdit() !== operation) return;
       const settled = savedDocument
         ? { scope, saved: true, undoModel: previous }
         : { scope, error: true, failedModel: nextModel, restore, undoModel: previous };
-      latestEdit.current = settled;
-      if (mounted.current && currentScope.current === scope) setEdit(settled);
+      setEdit(settled);
     };
     try {
       Promise.resolve(dispatch(saveRequestQueueColumnLayout(queueKey, overrides)))
         .then(settle, () => settle(null));
     } catch (_) { settle(null); }
-  }, [canPersist, columns, dispatch, queueKey, scope, serverModel]);
+  }, [canPersist, columns, dispatch, queueKey, scope, serverModel, getEdit, setEdit]);
 
   const handleColumnVisibilityChange = useCallback((model) => persist((current) => ({ ...current, visibility: model })), [persist]);
   // A divider changes both columns atomically. The existing serialized full
@@ -141,42 +132,37 @@ export const useQueueColumnPreferences = ({
   useEffect(() => {
     if (!activeEdit?.saved) return;
     const timer = setTimeout(() => {
-      if (latestEdit.current !== activeEdit) return;
+      if (getEdit() !== activeEdit) return;
       const next = { ...activeEdit, saved: false };
-      latestEdit.current = next;
       setEdit(next);
     }, 3000);
     return () => clearTimeout(timer);
-  }, [activeEdit]);
+  }, [activeEdit, getEdit, setEdit]);
 
   // Page size remains usable locally during an outage. Make failed persistence
   // visible, and retry only the most recent requested size (not a stale PUT).
-  const [pageEdit, setPageEdit] = useState(null);
-  const latestPageEdit = useRef(null);
-  useEffect(() => {
-    latestPageEdit.current = null;
-    setPageEdit(null);
-  }, [user]);
-  const activePageEdit = pageEdit?.user === user ? pageEdit : null;
+  const filtered = isFilteredQueueLayoutKey(queueKey);
+  const [activePageEdit, setPageEdit, getPageEdit] = useScopedQueueEdit(filtered ? scope : user, user);
+  const savedPageSize = filtered && canPersist ? getSavedFilteredQueuePageSize(preferenceState, queueKey) : undefined;
+  const pageSize = filtered && canPersist ? activePageEdit?.size ?? savedPageSize : legacyPageSize;
   const persistPageSize = useCallback((size) => {
+    if (!mounted.current || currentScope.current !== scope) return;
     if (!canPersist) {
-      latestPageEdit.current = null;
       setPageEdit(null);
       return;
     }
-    const operation = { user, size, saving: true };
-    latestPageEdit.current = operation;
+    if (filtered && ![10, 20, 50, 100].includes(Number(size))) return;
+    const operation = { user, size: Number(size), saving: true };
     setPageEdit(operation);
     const settle = (result) => {
-      if (latestPageEdit.current !== operation) return;
-      const next = result ? null : { user, size, error: true };
-      latestPageEdit.current = next;
-      if (mounted.current && currentUser.current === user) setPageEdit(next);
+      if (getPageEdit() !== operation) return;
+      setPageEdit(result ? null : { user, size: operation.size, error: true });
     };
     try {
-      Promise.resolve(dispatch(saveRequestQueuePageSize(size))).then(settle, () => settle(null));
+      const action = filtered ? saveFilteredQueuePageSize(queueKey, operation.size) : saveRequestQueuePageSize(size);
+      Promise.resolve(dispatch(action)).then(settle, () => settle(null));
     } catch (_) { settle(null); }
-  }, [canPersist, dispatch, user]);
+  }, [canPersist, dispatch, user, scope, filtered, queueKey, getPageEdit, setPageEdit]);
   const retryPageSize = useCallback(() => {
     if (activePageEdit?.error) persistPageSize(activePageEdit.size);
   }, [activePageEdit, persistPageSize]);
@@ -191,7 +177,7 @@ export const useQueueColumnPreferences = ({
     saveError: Boolean(activeEdit?.error), retrySave,
     canUndoReset: Boolean(activeEdit && !activeEdit.saving && !activeEdit.error && activeEdit.undoModel),
     undoReset,
-    persistPageSize, pageSizeSaving: Boolean(activePageEdit?.saving),
+    pageSize, persistPageSize, pageSizeSaving: Boolean(activePageEdit?.saving),
     pageSizeSaveError: Boolean(activePageEdit?.error), retryPageSize
   };
 };

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useScopedQueueEdit } from "./useScopedQueueEdit";
 import {
   getSavedRequestQueueSortModel,
   isRequestQueueColumnLayoutKey,
@@ -45,18 +46,10 @@ export const useQueueSortPreferences = ({
     ? [{ field: savedField, sort: savedDirection }] : defaultSortModel,
     [savedField, savedDirection, defaultSortModel]);
 
-  const [edit, setEdit] = useState(null);
-  const latestEdit = useRef(null);
+  const [edit, setEdit, getEdit] = useScopedQueueEdit(scope, user);
   useEffect(() => {
-    latestEdit.current = null;
-    setEdit(null);
-  }, [scope]);
-  useEffect(() => {
-    if (canPersist && latestEdit.current?.temporary) {
-      latestEdit.current = null;
-      setEdit(null);
-    }
-  }, [canPersist]);
+    if (canPersist && getEdit()?.temporary) setEdit(null);
+  }, [canPersist, getEdit, setEdit]);
   const scopedEdit = edit?.scope === scope ? edit : null;
   const activeEdit = canPersist && !scopedEdit?.temporary ? scopedEdit : null;
   const temporaryModel = !canPersist && !loading && scopedEdit?.temporary ? scopedEdit.model : null;
@@ -69,34 +62,31 @@ export const useQueueSortPreferences = ({
     if (!supported || !user || !mounted.current || currentScope.current !== scope || loading) return false;
     const next = reset ? defaultSortModel : validQueueSortModel(columns, model);
     if (!next) return false; // Ignore empty or stale grid-generated sort events.
-    const pending = latestEdit.current?.scope === scope ? latestEdit.current : null;
+    const pending = getEdit();
     const current = (canPersist && !pending?.temporary ? pending?.model : !canPersist && pending?.temporary ? pending.model : null) || serverModel;
     if (!force && sortModelsEqual(next, current)) return false;
     if (!canPersist) {
       // Preserve normal sorting during a load outage, but do not overwrite an
       // unseen server preference. A successful reload resumes saved sorting.
       const operation = { scope, model: next, temporary: true };
-      latestEdit.current = operation;
       setEdit(operation);
       return true;
     }
     const operation = { scope, model: next, saving: true, reset };
-    latestEdit.current = operation;
     setEdit(operation);
     const settle = (result) => {
-      if (latestEdit.current !== operation || currentScope.current !== scope) return;
+      if (getEdit() !== operation) return;
       const settled = result
         ? { scope, saved: true }
         : { scope, error: true, failedModel: next, reset };
-      latestEdit.current = settled;
-      if (mounted.current) setEdit(settled);
+      setEdit(settled);
     };
     try {
       Promise.resolve(dispatch(saveRequestQueueSortModel(queueKey, reset ? null : next)))
         .then(settle, () => settle(null));
     } catch (_) { settle(null); }
     return true;
-  }, [supported, user, scope, loading, canPersist, defaultSortModel, columns, serverModel, dispatch, queueKey]);
+  }, [supported, user, scope, loading, canPersist, defaultSortModel, columns, serverModel, dispatch, queueKey, getEdit, setEdit]);
 
   const changeSort = useCallback((model) => persist(model), [persist]);
   const restoreDefaultSorting = useCallback(() => persist(defaultSortModel, { reset: true, force: true }), [persist, defaultSortModel]);
@@ -106,13 +96,12 @@ export const useQueueSortPreferences = ({
   useEffect(() => {
     if (!activeEdit?.saved) return;
     const timer = setTimeout(() => {
-      if (latestEdit.current !== activeEdit) return;
+      if (getEdit() !== activeEdit) return;
       const next = { ...activeEdit, saved: false };
-      latestEdit.current = next;
       setEdit(next);
     }, 3000);
     return () => clearTimeout(timer);
-  }, [activeEdit]);
+  }, [activeEdit, getEdit, setEdit]);
 
   return {
     sortModel, changeSort, restoreDefaultSorting, retrySortSave,

@@ -88,12 +88,57 @@ const asRecord = (value) =>
 
 const columnLayoutQueueKeys = new Set(["intake", "processing", "flex", "oi", "ministry", "iaoEvent", "ministryEvent", "iaoAdvancedIntake", "iaoAdvancedProcessing", "iaoAdvancedFlex", "iaoAdvancedOi", "iaoHistorical", "ministryAdvanced", "iaoKeyword"]);
 
+// The values are the existing Redux filter identifiers, never arbitrary user input.
+const commonFilters = ["myRequests", "All", "watchingRequests"];
+const filterLayoutParents = new Map();
+for (const queue of ["intake", "processing", "flex", "oi", "ministry", "iaoEvent", "ministryEvent"]) {
+  const filters = ["intake", "processing", "flex", "oi"].includes(queue)
+    ? [...commonFilters, "unassignedRequests"] : commonFilters;
+  for (const filter of filters) filterLayoutParents.set(`${queue}:${filter}`, queue);
+}
+
+export const getQueueFilterLayoutKey = (queueKey, filter) => {
+  if (typeof queueKey !== "string" || typeof filter !== "string") return undefined;
+  const key = `${queueKey}:${filter}`;
+  return filterLayoutParents.has(key) ? key : undefined;
+};
+export const isFilteredQueueLayoutKey = (key) => filterLayoutParents.has(key);
 export const isRequestQueueColumnLayoutKey = (queueKey) =>
-  columnLayoutQueueKeys.has(queueKey);
+  columnLayoutQueueKeys.has(queueKey) || isFilteredQueueLayoutKey(queueKey);
+
+// A filter initially inherits its old queue layout. Materialize only on edit,
+// not on login or navigation. An explicitly empty/cleared filter must never
+// fall back to the parent again. Parent layouts remain backward compatible.
+const resolveQueueLayout = (layouts, key) => {
+  if (Object.prototype.hasOwnProperty.call(layouts, key)) {
+    const value = layouts[key];
+    return value && asRecord(value) === value ? value : undefined;
+  }
+  const parent = filterLayoutParents.get(key);
+  return parent ? resolveQueueLayout(layouts, parent) : undefined;
+};
+const validScopedPageSize = (value) => (typeof value === "number" || typeof value === "string") &&
+  [10, 20, 50, 100].includes(Number(value));
+const defaultScopedPageSize = (requestQueue, key) => {
+  const parent = filterLayoutParents.get(key);
+  if (parent === "iaoEvent" || parent === "ministryEvent") return 100;
+  return validScopedPageSize(requestQueue.pageSize) ? Number(requestQueue.pageSize) : 100;
+};
+export const getSavedFilteredQueuePageSize = (document, key) => {
+  if (!isFilteredQueueLayoutKey(key)) return undefined;
+  const requestQueue = asRecord(document?.preferences?.requestQueue);
+  const layout = resolveQueueLayout(asRecord(requestQueue.columnLayouts), key);
+  return validScopedPageSize(layout?.pageSize) ? Number(layout.pageSize) : defaultScopedPageSize(requestQueue, key);
+};
+const writableQueueLayout = (requestQueue, layouts, key) => {
+  const layout = { ...resolveQueueLayout(layouts, key) };
+  if (isFilteredQueueLayoutKey(key)) layout.pageSize = getSavedFilteredQueuePageSize({ preferences: { requestQueue } }, key);
+  return layout;
+};
 
 export const getSavedRequestQueueColumnVisibility = (document, queueKey) => {
   if (!isRequestQueueColumnLayoutKey(queueKey)) return undefined;
-  return asRecord(document?.preferences?.requestQueue?.columnLayouts?.[queueKey]).visibility;
+  return getSavedRequestQueueColumnLayout(document, queueKey)?.visibility;
 };
 
 // null (or no overrides) removes only this queue's visibility preference.
@@ -113,7 +158,7 @@ export const buildQueueColumnVisibilityPreferenceDocument = (
   const normalized = normalizeUserPreferenceDocument(currentDocument);
   const requestQueue = { ...normalized.preferences.requestQueue };
   const layouts = { ...asRecord(requestQueue.columnLayouts) };
-  const layout = { ...asRecord(layouts[queueKey]) };
+  const layout = writableQueueLayout(requestQueue, layouts, queueKey);
   const overrides = Object.fromEntries(
     Object.entries(visibility || {}).filter(([, value]) => typeof value === "boolean")
   );
@@ -147,8 +192,7 @@ export const buildQueueColumnVisibilityPreferenceDocument = (
 // Other queue settings and future properties survive the whole-document PUT.
 export const getSavedRequestQueueColumnLayout = (document, queueKey) => {
   if (!isRequestQueueColumnLayoutKey(queueKey)) return undefined;
-  const layout = document?.preferences?.requestQueue?.columnLayouts?.[queueKey];
-  return layout && asRecord(layout) === layout ? layout : undefined;
+  return resolveQueueLayout(asRecord(document?.preferences?.requestQueue?.columnLayouts), queueKey);
 };
 
 export const buildQueueColumnLayoutPreferenceDocument = (currentDocument, queueKey, overrides) => {
@@ -162,7 +206,7 @@ export const buildQueueColumnLayoutPreferenceDocument = (currentDocument, queueK
   const normalized = normalizeUserPreferenceDocument(currentDocument);
   const requestQueue = { ...normalized.preferences.requestQueue };
   const layouts = { ...asRecord(requestQueue.columnLayouts) };
-  const layout = { ...asRecord(layouts[queueKey]) };
+  const layout = writableQueueLayout(requestQueue, layouts, queueKey);
   delete layout.visibility;
   delete layout.widths;
   delete layout.order;
@@ -332,7 +376,7 @@ export const saveRequestQueueColumnLayout = (queueKey, overrides) => {
 // untouched. Only an explicit reset removes the saved sort.
 export const getSavedRequestQueueSortModel = (document, queueKey) => {
   if (!isRequestQueueColumnLayoutKey(queueKey)) return undefined;
-  return asRecord(document?.preferences?.requestQueue?.columnLayouts?.[queueKey]).sortModel;
+  return getSavedRequestQueueColumnLayout(document, queueKey)?.sortModel;
 };
 
 export const buildQueueSortPreferenceDocument = (currentDocument, queueKey, sortModel) => {
@@ -345,7 +389,7 @@ export const buildQueueSortPreferenceDocument = (currentDocument, queueKey, sort
   const normalized = normalizeUserPreferenceDocument(currentDocument);
   const requestQueue = { ...normalized.preferences.requestQueue };
   const layouts = { ...asRecord(requestQueue.columnLayouts) };
-  const layout = { ...asRecord(layouts[queueKey]) };
+  const layout = writableQueueLayout(requestQueue, layouts, queueKey);
   if (sortModel === null) delete layout.sortModel;
   else layout.sortModel = [{ field: sortModel[0].field, sort: sortModel[0].sort }];
   if (Object.keys(layout).length) layouts[queueKey] = layout;
@@ -371,7 +415,7 @@ export const buildQueueWrapTextPreferenceDocument = (currentDocument, queueKey, 
   const normalized = normalizeUserPreferenceDocument(currentDocument);
   const requestQueue = { ...normalized.preferences.requestQueue };
   const layouts = { ...asRecord(requestQueue.columnLayouts) };
-  const layout = { ...asRecord(layouts[queueKey]) };
+  const layout = writableQueueLayout(requestQueue, layouts, queueKey);
   if (wrapText) layout.wrapText = true;
   else delete layout.wrapText; // Compact is the default; store only overrides.
   if (Object.keys(layout).length) layouts[queueKey] = layout;
@@ -383,3 +427,17 @@ export const buildQueueWrapTextPreferenceDocument = (currentDocument, queueKey, 
 
 export const saveRequestQueueWrapText = (queueKey, wrapText) =>
   enqueuePreferenceSave((document) => buildQueueWrapTextPreferenceDocument(document, queueKey, wrapText));
+
+// Separate from the legacy shared page size. The existing serialized writer
+// builds this edit from the latest successful document, just like layout/sort.
+export const buildFilteredQueuePageSizePreferenceDocument = (currentDocument, queueKey, pageSize) => {
+  if (!isFilteredQueueLayoutKey(queueKey) || !validScopedPageSize(pageSize)) throw new Error("Invalid filter page size");
+  const normalized = normalizeUserPreferenceDocument(currentDocument);
+  const requestQueue = { ...normalized.preferences.requestQueue };
+  const layouts = { ...asRecord(requestQueue.columnLayouts) };
+  layouts[queueKey] = { ...writableQueueLayout(requestQueue, layouts, queueKey), pageSize: Number(pageSize) };
+  requestQueue.columnLayouts = layouts;
+  return { ...normalized, preferences: { ...normalized.preferences, requestQueue } };
+};
+export const saveFilteredQueuePageSize = (queueKey, pageSize) =>
+  enqueuePreferenceSave((document) => buildFilteredQueuePageSizePreferenceDocument(document, queueKey, pageSize));
