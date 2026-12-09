@@ -54,9 +54,9 @@ export const getQueueAutoFitText = (column, row) => {
     if (typeof formatted !== "string" && typeof formatted !== "boolean" &&
         !Number.isFinite(formatted)) return null;
     return String(formatted).trim() || null;
-  } catch (_) {
-    // Ignore an invalid offscreen value: auto-fit is best-effort and the
-    // rendered values still supply a safe width for the rest of the page.
+  } catch {
+    // Auto-fit is best-effort. Skip this unreadable value and keep the
+    // rendered measurements; the exception details are not needed to recover.
     return null;
   }
 };

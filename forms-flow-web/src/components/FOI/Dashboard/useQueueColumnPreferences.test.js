@@ -265,3 +265,19 @@ test("keeps the optimistic layout reference when the server acknowledges exactly
   expect(current.saving).toBe(false);
   fixture.close();
 });
+
+test("synchronous page-size dispatch failure exposes retry and preserves column settings", async () => {
+  const dispatch = jest.fn().mockImplementationOnce(() => {
+    throw new Error("dispatch failed");
+  }).mockResolvedValue({ preferences: {} });
+  const fixture = mount({ dispatch });
+  try {
+    act(() => current.persistPageSize(50));
+    expect(current.pageSizeSaving).toBe(false);
+    expect(current.pageSizeSaveError).toBe(true);
+    await act(async () => { current.retryPageSize(); });
+    expect(saveRequestQueuePageSize).toHaveBeenLastCalledWith(50);
+    expect(current.pageSizeSaveError).toBe(false);
+    expect(saveRequestQueueColumnLayout).not.toHaveBeenCalled();
+  } finally { fixture.close(); }
+});

@@ -578,3 +578,12 @@ test("a malformed offscreen value is skipped and does not affect other rows or f
   expect(getQueueAutoFitText(column, { a: null })).toBeNull();
   expect(getQueueAutoFitText(column, { a: " valid ", b: "irrelevant" })).toBe("valid");
 });
+
+test("auto-fit skips a failing formatter and can still measure subsequent rows", () => {
+  const column = { field: "amount", valueFormatter: ({ value }) => {
+    if (value === null) throw new Error("unreadable value");
+    return `$${value}`;
+  } };
+  expect(getQueueAutoFitText(column, { amount: null })).toBeNull();
+  expect(getQueueAutoFitText(column, { amount: 42 })).toBe("$42");
+});

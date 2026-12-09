@@ -42,7 +42,10 @@ export const useQueueColumnPreferences = ({
     };
     try {
       Promise.resolve(dispatch(reloadUserPreferences())).then(finish, finish);
-    } catch (_) { finish(); }
+    } catch {
+      // The existing load-error state remains available for manual retry.
+      finish();
+    }
   }, [dispatch, loadError, supported, user]);
 
   // Recover once after login when initial hydration failed. A persistent
@@ -92,7 +95,7 @@ export const useQueueColumnPreferences = ({
     try {
       Promise.resolve(dispatch(saveRequestQueueColumnLayout(queueKey, overrides)))
         .then(settle, () => settle(null));
-    } catch (_) {
+    } catch {
       // Synchronous dispatch failures use the same retry/error path as rejected saves.
       settle(null);
     }
@@ -164,7 +167,7 @@ export const useQueueColumnPreferences = ({
     try {
       const action = filtered ? saveFilteredQueuePageSize(queueKey, operation.size) : saveRequestQueuePageSize(size);
       Promise.resolve(dispatch(action)).then(settle, () => settle(null));
-    } catch (_) {
+    } catch {
       // Synchronous dispatch failures use the same retry/error path as rejected saves.
       settle(null);
     }
