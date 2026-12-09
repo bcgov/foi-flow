@@ -1,7 +1,7 @@
 """FOIMOD-5494: add the Redaction Stamp Coding letter template.
 
 Revision ID: 46b9664d8dd1
-Revises: cf056608f6fa
+Revises: 8c62d7b055e1, b41d590e3a20
 
 Requires the matching DOCX in S3 and the header/footer exclusion configuration.
 Based on the FOIMOD-5496 communications template utility.
@@ -10,7 +10,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision = '46b9664d8dd1'
-down_revision = 'cf056608f6fa'
+down_revision = ('8c62d7b055e1', 'b41d590e3a20')
 branch_labels = None
 depends_on = None
 
