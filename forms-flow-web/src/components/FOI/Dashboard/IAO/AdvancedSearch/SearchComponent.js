@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useContext } from "react";
 import "../../dashboard.scss";
+import { handleAdvancedSearchEnter } from "../../queueSearchBridge";
 import { useSelector } from "react-redux";
 
 import Loading from "../../../../../containers/Loading";
@@ -352,7 +353,7 @@ const AdvancedSearch = ({ userDetail }) => {
     let selectedRequestStatus = getTrueKeysFromCheckboxObject(requestStatus);
     return (
       ((keywords.length === 0 && keywordsMode) ||
-        (!searchText && !keywordsMode)) &&
+        (!searchText.trim() && !keywordsMode)) &&
       !fromDate &&
       !toDate &&
       selectedPublicBodies.length === 0 &&
@@ -362,6 +363,9 @@ const AdvancedSearch = ({ userDetail }) => {
       selectedRequestStatus.length === 0
     );
   };
+
+  const searchDisabled = searchLoading || noSearchCriteria() ||
+    ((searchText.trim() || keywords.length > 0) && !searchFilterSelected);
 
   const handleResetSearchFilters = () => {
     setSearchText("");
@@ -378,7 +382,7 @@ const AdvancedSearch = ({ userDetail }) => {
   };
 
   const handleKeywordAdd = () => {
-    if (!searchText) {
+    if (!searchText.trim()) {
       return;
     }
     setAnchorEl(null);
@@ -561,10 +565,12 @@ const AdvancedSearch = ({ userDetail }) => {
                   placeholder="Search"
                   onChange={handleSearchChange}
                   value={searchText}
-                  onKeyPress={(e) => {
-                    if (keywordsMode && e.key === "Enter") {
-                      handleKeywordAdd();
-                    }
+                  inputProps={{
+                    onKeyDown: (event) => handleAdvancedSearchEnter(event, {
+                      keywordsMode, draft: searchText, disabled: searchDisabled,
+                      addKeyword: handleKeywordAdd, submit: handleSearch
+                    }),
+                    title: keywordsMode ? "Enter adds a keyword; Ctrl+Enter searches after keywords are added" : "Press Enter to search"
                   }}
                   startAdornment={
                     <InputAdornment position="start">
@@ -1159,12 +1165,7 @@ const AdvancedSearch = ({ userDetail }) => {
                     }}
                     variant="contained"
                     onClick={handleSearch}
-                    disabled={
-                      searchLoading ||
-                      noSearchCriteria() ||
-                      ((searchText || keywords.length > 0) &&
-                        !searchFilterSelected)
-                    }
+                    disabled={searchDisabled}
                     disableElevation
                   >
                     Apply Search

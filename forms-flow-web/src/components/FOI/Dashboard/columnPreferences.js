@@ -204,8 +204,9 @@ export const fitVisibleColumnWidths = (definitions, visibility, viewportWidth) =
     const available = candidates.filter((item) => capacity(item) > 0);
     if (!available.length) break;
     const totalWeight = available.reduce((sum, item) => sum + item.weight, 0);
+    const remainingAtStart = remaining;
     const shares = available.map((item) => {
-      const exact = Math.min(capacity(item), remaining * item.weight / totalWeight);
+      const exact = Math.min(capacity(item), remainingAtStart * item.weight / totalWeight);
       return { ...item, amount: Math.floor(exact), fraction: exact - Math.floor(exact) };
     });
     for (const item of shares) {

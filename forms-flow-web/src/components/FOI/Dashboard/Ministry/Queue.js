@@ -7,16 +7,13 @@ import { push } from "connected-react-router";
 import { fetchFOIMinistryRequestListByPage } from "../../../../apiManager/services/FOI/foiRequestServices";
 import { saveRequestQueuePageSize } from "../../../../apiManager/services/FOI/foiUserPreferenceServices";
 import Loading from "../../../../containers/Loading";
-import { debounce, ClickableChip } from "../utils";
+import { ClickableChip } from "../utils";
 import Grid from "@mui/material/Grid";
 import Stack from "@mui/material/Stack";
-import SearchIcon from "@material-ui/icons/Search";
-import InputAdornment from "@mui/material/InputAdornment";
-import InputBase from "@mui/material/InputBase";
-import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
 import clsx from "clsx";
 import QueueColumnSettings from "../QueueColumnSettings";
+import QueueSearchInput from "../QueueSearchInput";
 import { useQueueWorkspace } from "../useQueueWorkspace";
 import { queueStripeClass } from "../queueCellPresentation";
 import { ministryQueueColumns, updateMinistrySortModel } from "./queueColumns";
@@ -109,13 +106,6 @@ const Queue = ({ userDetail, tableInfo }) => {
     dispatch(setQueueFilter(filter));
   };
 
-  const setSearch = debounce((e) => {
-    dispatch(setQueueParams({
-      ...queueParams,
-      keyword: e.target.value.trim(),
-      rowsState: {...rowsState, page: 0}
-    }));
-  }, 500);
 
 
   const getRequestUrl = (row) => {
@@ -244,25 +234,7 @@ const Queue = ({ userDetail, tableInfo }) => {
               backgroundColor: "rgba(56,89,138,0.1)",
             }}
           >
-            <label className="hideContent" htmlFor="filter">Search in Queue</label>
-            <InputBase
-              id="filter"
-              placeholder="Search in Queue ..."
-              defaultValue={keyword}
-              onChange={setSearch}
-              sx={{
-                color: "#38598A",
-              }}
-              startAdornment={
-                <InputAdornment position="start">
-                  <IconButton sx={{ color: "#38598A" }}>
-                    <span className="hideContent">Search in Queue</span>
-                    <SearchIcon />
-                  </IconButton>
-                </InputAdornment>
-              }
-              fullWidth
-            />
+            <QueueSearchInput key={userDetail?.sub ?? userDetail?.preferred_username} userDetail={userDetail} />
           </Grid>
           <Grid
             item
