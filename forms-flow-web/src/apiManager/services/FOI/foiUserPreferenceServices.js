@@ -110,7 +110,7 @@ export const isRequestQueueColumnLayoutKey = (queueKey) =>
 // not on login or navigation. An explicitly empty/cleared filter must never
 // fall back to the parent again. Parent layouts remain backward compatible.
 const resolveQueueLayout = (layouts, key) => {
-  if (Object.prototype.hasOwnProperty.call(layouts, key)) {
+  if (Object.hasOwn(layouts, key)) {
     const value = layouts[key];
     return value && asRecord(value) === value ? value : undefined;
   }

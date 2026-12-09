@@ -34,7 +34,7 @@ const optionalPagesColumn = {
   headerName: "PAGES",
   headerAlign: "left",
   flex: 0.5,
-  valueGetter: (params) => parseInt(params.row.requestpagecount),
+  valueGetter: (params) => Number.parseInt(params.row.requestpagecount),
   renderCell: pagecountcellTooltipRender,
   hideByDefault: true,
 };
@@ -154,7 +154,7 @@ const ProcessingTeamColumns = [
     headerName: "PAGES",
     headerAlign: "left",
     flex: 0.5,
-    valueGetter: (params) => parseInt(params.row.requestpagecount),
+    valueGetter: (params) => Number.parseInt(params.row.requestpagecount),
     renderCell: pagecountcellTooltipRender,
   },
   optionalReceivedDateColumn,

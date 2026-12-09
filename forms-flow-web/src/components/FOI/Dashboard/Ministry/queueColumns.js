@@ -91,9 +91,15 @@ export const ministryQueueColumns = [
 
 
 // Preserve the existing Ministry backend field mappings and secondary sort.
+const ministrySortField = (field) => {
+  if (field === "CFRDueDateValue") return "cfrduedate";
+  if (field === "DueDateValue") return "duedate";
+  return field;
+};
+
 export const updateMinistrySortModel = (sortModel) => {
   const model = (Array.isArray(sortModel) ? sortModel : []).map(item => ({
-    ...item, field: item.field === "CFRDueDateValue" ? "cfrduedate" : item.field === "DueDateValue" ? "duedate" : item.field
+    ...item, field: ministrySortField(item.field)
   }));
   if (model[0]?.field === "ministrySorting") model.push({ field: "cfrduedate", sort: "asc" });
   return model;

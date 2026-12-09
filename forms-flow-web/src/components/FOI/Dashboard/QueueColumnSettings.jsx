@@ -41,6 +41,7 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
   const count = columns.filter((column) => model[column.field]).length;
   const sortColumn = columns.find((column) => column.field === sortModel?.[0]?.field);
   const hiddenSort = sortColumn && !model[sortColumn.field];
+  const unavailableMessage = loading ? "Loading saved preferences…" : "Column changes are unavailable until preferences can be loaded.";
   const close = () => {
     setOpen(false);
     trigger.current?.focus();
@@ -138,7 +139,7 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
             <Typography variant="caption" sx={{ color: "#555", display: "block", mt: "2px" }}>
               {canPersist
                 ? "Changes save automatically for this team. Required columns stay visible. Drag a header to move it, or a divider to resize adjacent columns. Double-click a divider to fit its left column; Alt+Shift+End fits the focused column."
-                : loading ? "Loading saved preferences…" : "Column changes are unavailable until preferences can be loaded."}
+                : unavailableMessage}
             </Typography>
           </Box>
           <Box role="group" aria-label="Column visibility"

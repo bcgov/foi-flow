@@ -92,7 +92,10 @@ export const useQueueColumnPreferences = ({
     try {
       Promise.resolve(dispatch(saveRequestQueueColumnLayout(queueKey, overrides)))
         .then(settle, () => settle(null));
-    } catch (_) { settle(null); }
+    } catch (_) {
+      // Synchronous dispatch failures use the same retry/error path as rejected saves.
+      settle(null);
+    }
   }, [canPersist, columns, dispatch, queueKey, scope, serverModel, getEdit, setEdit]);
 
   const handleColumnVisibilityChange = useCallback((model) => persist((current) => ({ ...current, visibility: model })), [persist]);
@@ -161,7 +164,10 @@ export const useQueueColumnPreferences = ({
     try {
       const action = filtered ? saveFilteredQueuePageSize(queueKey, operation.size) : saveRequestQueuePageSize(size);
       Promise.resolve(dispatch(action)).then(settle, () => settle(null));
-    } catch (_) { settle(null); }
+    } catch (_) {
+      // Synchronous dispatch failures use the same retry/error path as rejected saves.
+      settle(null);
+    }
   }, [canPersist, dispatch, user, scope, filtered, queueKey, getPageEdit, setPageEdit]);
   const retryPageSize = useCallback(() => {
     if (activePageEdit?.error) persistPageSize(activePageEdit.size);

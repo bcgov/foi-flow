@@ -131,15 +131,20 @@ export const getLayoutColumnDefinitions = (columns, layout, preview, viewportWid
 // growth limit avoids a lone flex column swallowing the viewport. Distribute
 // any remaining space proportionately, or reduce widths when space is tight,
 // independent of visible column order. Scroll only when constraints require it.
-export const fitVisibleColumnWidths = (definitions, visibility, viewportWidth) => {
-  const visible = definitions.filter((column) => visibility[column.field]);
-  const widths = new Map();
-  const flexible = [];
-  const limitFor = (column) => {
-    const min = Number.isFinite(column.minWidth) ? Math.ceil(column.minWidth) : 50;
-    const max = getColumnWidthLimits(column).max;
-    return { min, max: Math.max(min, max) };
-  };
+const limitFor = (column) => {
+  const min = Number.isFinite(column.minWidth) ? Math.ceil(column.minWidth) : 50;
+  const max = getColumnWidthLimits(column).max;
+  return { min, max: Math.max(min, max) };
+};
+
+const compareRoundingShares = (a, b) => {
+  const byFraction = b.fraction - a.fraction;
+  if (byFraction) return byFraction;
+  if (a.field < b.field) return -1;
+  return Number(a.field > b.field);
+};
+
+const collectPreferredWidths = (visible, widths, flexible) => {
   let fixed = 0;
   for (const column of visible) {
     const { min, max } = limitFor(column);
@@ -154,39 +159,45 @@ export const fitVisibleColumnWidths = (definitions, visibility, viewportWidth) =
       fixed += width;
     }
   }
+  return fixed;
+};
+
+const allocateFlexibleWidths = (flexible, widths, fixed, viewportWidth) => {
   const minimum = flexible.reduce((sum, item) => sum + item.min, 0);
   const maximum = flexible.reduce((sum, item) => sum + item.max, 0);
   const space = Math.max(minimum, Math.min(maximum, Math.floor(viewportWidth) - fixed));
-  if (flexible.length) {
-    // Find the common flex unit, respecting explicit min/max constraints.
-    // Bounded binary search also handles a mixture of capped and uncapped
-    // columns without incorrectly freezing competing constraints.
-    let low = 0;
-    let high = Math.max(...flexible.map(({ column, max }) => max / column.flex));
-    for (let i = 0; i < 40; i++) {
-      const unit = (low + high) / 2;
-      const used = flexible.reduce((sum, { column, min, max }) =>
-        sum + Math.max(min, Math.min(max, unit * column.flex)), 0);
-      if (used < space) low = unit;
-      else high = unit;
-    }
-    let remaining = space;
-    const allocated = flexible.map(({ column, min, max }) => {
-      const exact = Math.max(min, Math.min(max, high * column.flex));
-      const width = Math.floor(exact + 1e-7);
-      remaining -= width;
-      widths.set(column.field, width);
-      return { field: column.field, max, fraction: exact - width };
-    });
-    // Distribute rounding pixels deterministically, not on each DOM update.
-    allocated.sort((a, b) => b.fraction - a.fraction || (a.field < b.field ? -1 : a.field > b.field ? 1 : 0));
-    for (const item of allocated) {
-      if (remaining > 0 && widths.get(item.field) < item.max) {
-        widths.set(item.field, widths.get(item.field) + 1);
-        remaining--;
-      }
+  if (!flexible.length) return;
+  // Find the common flex unit, respecting explicit min/max constraints.
+  // Bounded binary search also handles a mixture of capped and uncapped
+  // columns without incorrectly freezing competing constraints.
+  let low = 0;
+  let high = Math.max(...flexible.map(({ column, max }) => max / column.flex));
+  for (let i = 0; i < 40; i++) {
+    const unit = (low + high) / 2;
+    const used = flexible.reduce((sum, { column, min, max }) =>
+      sum + Math.max(min, Math.min(max, unit * column.flex)), 0);
+    if (used < space) low = unit;
+    else high = unit;
+  }
+  let remaining = space;
+  const allocated = flexible.map(({ column, min, max }) => {
+    const exact = Math.max(min, Math.min(max, high * column.flex));
+    const width = Math.floor(exact + 1e-7);
+    remaining -= width;
+    widths.set(column.field, width);
+    return { field: column.field, max, fraction: exact - width };
+  });
+  // Distribute rounding pixels deterministically, not on each DOM update.
+  allocated.sort(compareRoundingShares);
+  for (const item of allocated) {
+    if (remaining > 0 && widths.get(item.field) < item.max) {
+      widths.set(item.field, widths.get(item.field) + 1);
+      remaining--;
     }
   }
+};
+
+const redistributeViewportSpace = (visible, widths, viewportWidth) => {
   const spare = Math.floor(viewportWidth) - [...widths.values()].reduce((sum, width) => sum + width, 0);
   // Fit in both directions. Saved pixel widths are preferred sizes, not a
   // second viewport constraint. A smaller window or restored hidden columns
@@ -213,7 +224,7 @@ export const fitVisibleColumnWidths = (definitions, visibility, viewportWidth) =
       widths.set(item.field, widths.get(item.field) + direction * item.amount);
       remaining -= item.amount;
     }
-    shares.sort((a, b) => b.fraction - a.fraction || (a.field < b.field ? -1 : a.field > b.field ? 1 : 0));
+    shares.sort(compareRoundingShares);
     for (const item of shares) {
       if (remaining <= 0) break;
       if (capacity(item) > 0) {
@@ -222,6 +233,15 @@ export const fitVisibleColumnWidths = (definitions, visibility, viewportWidth) =
       }
     }
   }
+};
+
+export const fitVisibleColumnWidths = (definitions, visibility, viewportWidth) => {
+  const visible = definitions.filter(column => visibility[column.field]);
+  const widths = new Map();
+  const flexible = [];
+  const fixed = collectPreferredWidths(visible, widths, flexible);
+  allocateFlexibleWidths(flexible, widths, fixed, viewportWidth);
+  redistributeViewportSpace(visible, widths, viewportWidth);
   return definitions.map((column) => widths.has(column.field)
     ? { ...column, width: widths.get(column.field), flex: 0 }
     : column);

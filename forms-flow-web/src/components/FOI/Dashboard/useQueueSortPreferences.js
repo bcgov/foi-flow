@@ -63,7 +63,8 @@ export const useQueueSortPreferences = ({
     const next = reset ? defaultSortModel : validQueueSortModel(columns, model);
     if (!next) return false; // Ignore empty or stale grid-generated sort events.
     const pending = getEdit();
-    const current = (canPersist && !pending?.temporary ? pending?.model : !canPersist && pending?.temporary ? pending.model : null) || serverModel;
+    const pendingMatchesMode = pending && Boolean(canPersist) === !pending.temporary;
+    const current = (pendingMatchesMode ? pending.model : null) || serverModel;
     if (!force && sortModelsEqual(next, current)) return false;
     if (!canPersist) {
       // Preserve normal sorting during a load outage, but do not overwrite an

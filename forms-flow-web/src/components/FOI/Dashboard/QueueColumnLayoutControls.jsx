@@ -79,7 +79,7 @@ export const QueueColumnLayoutControls = ({ columns, preferences, sizing = {}, r
           </Box>
           <Button size="small" variant="outlined" sx={buttonStyle} disabled={!enabled || !resizeToWidth || !valid || value === width}
             onClick={apply}>Apply width</Button>
-          <Button size="small" sx={buttonStyle} disabled={!enabled || !Object.prototype.hasOwnProperty.call(model.widths, field)}
+          <Button size="small" sx={buttonStyle} disabled={!enabled || !Object.hasOwn(model.widths, field)}
             onClick={() => preferences.resizeColumn(field, null)}>Default width</Button>
         </Box>
         <Typography id="foi-layout-width-help" variant="caption" sx={{ color: "#555", display: "block", mt: "6px" }}>

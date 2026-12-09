@@ -26,7 +26,7 @@ const findDrop = (root, columns, field, x, y) => {
   if (x < bounds.left || x > bounds.right) return null;
   const movable = new Set(columns.filter(isColumnMovable).map((column) => column.field));
   for (const header of root.querySelectorAll(headerSelector)) {
-    const target = header.getAttribute("data-field");
+    const target = header.dataset.field;
     if (target === field || !movable.has(target)) continue;
     const rect = header.getBoundingClientRect();
     if (rect.width <= 0 || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue;
@@ -35,6 +35,11 @@ const findDrop = (root, columns, field, x, y) => {
     return { target, side, indicator: { left, top: rect.top, height: rect.height } };
   }
   return null;
+};
+
+const gestureMode = (onBoundary, pair, column) => {
+  if (onBoundary) return pair ? "resize" : null;
+  return isColumnMovable(column) ? "move" : null;
 };
 
 const sizingFor = (state, field, root, allowLeft = true) => {
@@ -46,10 +51,11 @@ const sizingFor = (state, field, root, allowLeft = true) => {
   const column = state.columns.find((item) => item.field === field);
   const right = state.columns.find((item) => item.field === visible[index + 1]);
   const left = state.columns.find((item) => item.field === visible[index - 1]);
-  const neighbor = isColumnResizable(right) ? right : allowLeft && isColumnResizable(left) ? left : null;
+  const leftNeighbor = allowLeft && isColumnResizable(left) ? left : null;
+  const neighbor = isColumnResizable(right) ? right : leftNeighbor;
   if (!isColumnResizable(column) || !neighbor) return null;
   const measure = (id) => {
-    const element = [...(root?.querySelectorAll(headerSelector) || [])].find((header) => header.getAttribute("data-field") === id);
+    const element = [...(root?.querySelectorAll(headerSelector) || [])].find((header) => header.dataset.field === id);
     const width = element?.getBoundingClientRect().width;
     if (width > 0) return Math.round(width);
     const def = state.baseDefinitions.find((item) => item.field === id);
@@ -68,6 +74,19 @@ const commitResize = (state, changes) => state.preferences.resizeColumns(
 // MUI may mount or replace its scroll elements after our wrapper ref is set.
 // Measure the live viewport, not a node captured during the first render.
 // Observe structural parents rather than the virtualized rows themselves.
+const observeStructuralParents = (observer, gridNode, content) => {
+  if (!content || !gridNode.contains(content)) {
+    // The internal body may not exist during initialization.
+    observer?.observe(gridNode, { childList: true, subtree: true });
+    return;
+  }
+  // Ignore virtual row mount/unmount: only watch the structural path.
+  for (let parent = content.parentElement; parent; parent = parent.parentElement) {
+    observer?.observe(parent, { childList: true });
+    if (parent === gridNode) break;
+  }
+};
+
 export const observeQueueViewportWidth = (gridNode, onWidth) => {
   const view = gridNode.ownerDocument?.defaultView || window;
   let observed = [];
@@ -87,17 +106,7 @@ export const observeQueueViewportWidth = (gridNode, onWidth) => {
         resizeObserver?.observe(element);
       }
       mutationObserver?.disconnect();
-      if (content && gridNode.contains(content)) {
-        // Once ready, watch only the structural path to the scroller/content.
-        // Virtual row mount/unmount and text changes do not need remeasurement.
-        for (let parent = content.parentElement; parent; parent = parent.parentElement) {
-          mutationObserver?.observe(parent, { childList: true });
-          if (parent === gridNode) break;
-        }
-      } else {
-        // The grid's internal body may not exist yet during initialization.
-        mutationObserver?.observe(gridNode, { childList: true, subtree: true });
-      }
+      observeStructuralParents(mutationObserver, gridNode, content);
     }
     const style = scroller ? view.getComputedStyle(scroller) : null;
     const borders = (Number.parseFloat(style?.borderLeftWidth) || 0) + (Number.parseFloat(style?.borderRightWidth) || 0);
@@ -123,6 +132,76 @@ export const observeQueueViewportWidth = (gridNode, onWidth) => {
 
 // Independent interactions, using the Community grid's normal colDef props.
 // No internal grid state mutation, Pro feature switches, or extra dependency.
+const getPointerStart = (state, root, event) => {
+  const header = headerAt(root, event.target);
+  if (!header) return null;
+  const field = header.dataset.field;
+  const column = state.columns.find((item) => item.field === field);
+  if (!column || !state.preferences.columnLayout?.visibility[field]) return null;
+  const rect = header.getBoundingClientRect();
+  const isSeparator = Boolean(event.target.closest?.(separatorSelector));
+  // Prefer the actual separator, with a 6px fallback inside the header
+  // when its visual separator is not the exact event target.
+  const atRightEdge = rect.width > 0 && event.clientX >= rect.right - 6 && event.clientX <= rect.right + 2;
+  if (!isSeparator && event.target.closest?.(interactiveSelector)) return null;
+  const onBoundary = isSeparator || atRightEdge;
+  const pair = onBoundary ? sizingFor(state, field, root, false) : null;
+  // The outer right edge is not an independent resizer. Resize the last
+  // column using its left divider (or the fine-tune controls).
+  const mode = gestureMode(onBoundary, pair, column);
+  if (!mode) return null;
+  return { field, column, rect, mode, pair };
+};
+
+const moveFocusedColumn = (state, field, key) => {
+  const { columnLayout, moveColumn } = state.preferences;
+  const visible = columnLayout.order.filter(id => columnLayout.visibility[id]);
+  const index = visible.indexOf(field);
+  const left = key === "ArrowLeft";
+  const neighbor = visible[index + (left ? -1 : 1)];
+  if (neighbor && isColumnMovable(state.columns.find(item => item.field === neighbor))) {
+    moveColumn(field, neighbor, left ? "before" : "after");
+  }
+};
+
+const resizeFocusedColumn = (state, field, header, key, resizeToWidth, autoFitColumn) => {
+  if (key === "Home") { state.preferences.resizeColumn(field, null); return; }
+  if (key === "End") { autoFitColumn(field); return; }
+  const width = header.getBoundingClientRect().width;
+  if (width > 0) resizeToWidth(field, Math.round(width) + (key === "ArrowUp" ? 10 : -10));
+};
+
+const applyLayoutKey = (state, column, header, key, resizeToWidth, autoFitColumn) => {
+  if (["ArrowLeft", "ArrowRight"].includes(key) && isColumnMovable(column)) {
+    moveFocusedColumn(state, column.field, key);
+    return true;
+  }
+  if (["ArrowUp", "ArrowDown", "Home", "End"].includes(key) && isColumnResizable(column)) {
+    resizeFocusedColumn(state, column.field, header, key, resizeToWidth, autoFitColumn);
+    return true;
+  }
+  return false;
+};
+
+const paintDragGhost = (node, ghost) => {
+  if (!node) return;
+  if (!ghost) { node.hidden = true; return; }
+  if (node.textContent !== ghost.label) node.textContent = ghost.label;
+  const { left, top, width, height } = ghost.style;
+  node.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+  if (node.style.width !== `${width}px`) node.style.width = `${width}px`;
+  if (node.style.height !== `${height}px`) node.style.height = `${height}px`;
+  node.hidden = false;
+};
+
+const paintDropIndicator = (node, indicator) => {
+  if (!node) return;
+  if (!indicator) { node.hidden = true; return; }
+  node.style.transform = `translate3d(${indicator.left - 1}px, ${indicator.top}px, 0)`;
+  if (node.style.height !== `${indicator.height}px`) node.style.height = `${indicator.height}px`;
+  node.hidden = false;
+};
+
 export const useQueueLayoutInteractions = ({ columns, preferences, scope, rows, rowsLoading = false }) => {
   const gridRef = useRef(null);
   const [gridNode, setGridNode] = useState(null);
@@ -147,25 +226,8 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope, rows, 
     if (dropIndicatorRef.current) dropIndicatorRef.current.hidden = true;
   }, []);
   const paintMovePreview = useCallback((ghost, indicator) => {
-    const ghostNode = dragGhostRef.current;
-    const indicatorNode = dropIndicatorRef.current;
-    if (ghostNode) {
-      if (ghost) {
-        if (ghostNode.textContent !== ghost.label) ghostNode.textContent = ghost.label;
-        const { left, top, width, height } = ghost.style;
-        ghostNode.style.transform = `translate3d(${left}px, ${top}px, 0)`;
-        if (ghostNode.style.width !== `${width}px`) ghostNode.style.width = `${width}px`;
-        if (ghostNode.style.height !== `${height}px`) ghostNode.style.height = `${height}px`;
-        ghostNode.hidden = false;
-      } else ghostNode.hidden = true;
-    }
-    if (indicatorNode) {
-      if (indicator) {
-        indicatorNode.style.transform = `translate3d(${indicator.left - 1}px, ${indicator.top}px, 0)`;
-        if (indicatorNode.style.height !== `${indicator.height}px`) indicatorNode.style.height = `${indicator.height}px`;
-        indicatorNode.hidden = false;
-      } else indicatorNode.hidden = true;
-    }
+    paintDragGhost(dragGhostRef.current, ghost);
+    paintDropIndicator(dropIndicatorRef.current, indicator);
   }, []);
   const latest = useRef(null);
 
@@ -264,7 +326,7 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope, rows, 
     event.stopPropagation();
     // The outer edge remains locked. Double-click fits the column on the
     // left of an internal divider; keyboard auto-fit also supports the last.
-    autoFitColumn(header.getAttribute("data-field"), false);
+    autoFitColumn(header.dataset.field, false);
   }, [autoFitColumn]);
 
   const onPointerDownCapture = useCallback((event) => {
@@ -273,24 +335,9 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope, rows, 
     const state = latest.current;
     if (!state.preferences.supported || !state.preferences.canPersist || event.button !== 0 || event.isPrimary === false) return;
     const root = gridRef.current;
-    const header = headerAt(root, event.target);
-    if (!header) return;
-    const field = header.getAttribute("data-field");
-    const column = state.columns.find((item) => item.field === field);
-    if (!column || !state.preferences.columnLayout?.visibility[field]) return;
-    const rect = header.getBoundingClientRect();
-    const isSeparator = Boolean(event.target.closest?.(separatorSelector));
-    // Prefer the actual separator, with a 6px fallback inside the header
-    // when its visual separator is not the exact event target.
-    const atRightEdge = rect.width > 0 && event.clientX >= rect.right - 6 && event.clientX <= rect.right + 2;
-    if (!isSeparator && event.target.closest?.(interactiveSelector)) return;
-    const onBoundary = isSeparator || atRightEdge;
-    const pair = onBoundary ? sizingFor(state, field, root, false) : null;
-    // The outer right edge is not an independent resizer. Resize the last
-    // column using its left divider (or the fine-tune controls).
-    const mode = onBoundary ? (pair ? "resize" : null)
-      : isColumnMovable(column) ? "move" : null;
-    if (!mode) return;
+    const start = getPointerStart(state, root, event);
+    if (!start) return;
+    const { field, column, rect, mode, pair } = start;
     // Only a resize claims the pointer immediately. A normal header click
     // must still reach MUI; a move is claimed after crossing the threshold.
     if (mode === "resize") {
@@ -423,26 +470,10 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope, rows, 
     if (!state.preferences.supported || !state.preferences.canPersist) return;
     const header = headerAt(gridRef.current, event.target);
     if (!header || event.target.closest?.(interactiveSelector)) return;
-    const field = header.getAttribute("data-field");
+    const field = header.dataset.field;
     const column = state.columns.find((item) => item.field === field);
     if (!column || !state.preferences.columnLayout?.visibility[field]) return;
-    const { columnLayout, moveColumn, resizeColumn } = state.preferences;
-    if (["ArrowLeft", "ArrowRight"].includes(event.key) && isColumnMovable(column)) {
-      const visible = columnLayout.order.filter((id) => columnLayout.visibility[id]);
-      const index = visible.indexOf(field);
-      const left = event.key === "ArrowLeft";
-      const neighbor = visible[index + (left ? -1 : 1)];
-      if (neighbor && isColumnMovable(state.columns.find((item) => item.field === neighbor))) {
-        moveColumn(field, neighbor, left ? "before" : "after");
-      }
-    } else if (["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key) && isColumnResizable(column)) {
-      if (event.key === "Home") resizeColumn(field, null);
-      else if (event.key === "End") autoFitColumn(field);
-      else {
-        const width = header.getBoundingClientRect().width;
-        if (width > 0) resizeToWidth(field, Math.round(width) + (event.key === "ArrowUp" ? 10 : -10));
-      }
-    } else return;
+    if (!applyLayoutKey(state, column, header, event.key, resizeToWidth, autoFitColumn)) return;
     event.preventDefault();
     event.stopPropagation();
   }, [resizeToWidth, autoFitColumn]);

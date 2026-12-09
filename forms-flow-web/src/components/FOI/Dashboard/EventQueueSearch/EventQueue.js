@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState, useContext } from "react";
-import { DataGrid } from "@mui/x-data-grid";
+import { ServerQueueGrid } from "../QueueGridSurface";
 import "../dashboard.scss";
 import useStyles from "../CustomStyle";
 import { useDispatch, useSelector } from "react-redux";
@@ -20,10 +20,7 @@ import InputAdornment from "@mui/material/InputAdornment";
 import InputBase from "@mui/material/InputBase";
 import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
-import { CustomFooter } from "../CustomFooter"
 import { ActionContext } from "./ActionContext";
-import clsx from "clsx";
-import QueueColumnSettings from "../QueueColumnSettings";
 import { useQueueWorkspace } from "../useQueueWorkspace";
 import { queueStripeClass } from "../queueCellPresentation";
 import { eventQueueLayoutKey, hasEventDateFilter } from "./EventQueueColumns";
@@ -77,11 +74,10 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
     return eventQueue?.data || [];
   }, [eventQueue]);
 
-  const { columnPreferences, supported, columnVisibilityModel, handleColumnVisibilityChange,
-    persistPageSize, layoutScope, layout, sortPreferences, sortModel, virtualizeRows,
-    flexWorkspace, workspaceExpanded, toggleWorkspace, viewportRef, readability } = useQueueWorkspace({
+  const workspace = useQueueWorkspace({
     rows, rowsLoading: isEventsLoading, columns, queueKey, queueFilter: eventFilter, legacyPageSize: rowsState?.pageSize, userDetail, defaultSortModel: eventQueueTableInfo.sort, legacySortModel, dispatch
   });
+  const { columnPreferences, supported, persistPageSize, sortPreferences, sortModel, workspaceExpanded } = workspace;
   const filterLabel = {
     myRequests: "My requests", All: "My team's requests",
     watchingRequests: "Watching requests", unassignedRequests: "Unassigned requests"
@@ -94,9 +90,6 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
   useEffect(() => {
     if (!pageSizeReady) dispatch(setEventQueueParams({ ...eventQueueParams, rowsState: { ...rowsState, page: 0, pageSize } }));
   }, [pageSizeReady, dispatch, eventQueueParams, rowsState, pageSize]);
-  const gridComponents = useMemo(() => ({
-    Footer: () => <CustomFooter key={pageSize} rowCount={rowCount} defaultSortModel={eventQueueTableInfo.sort} footerFor="queue" preserveSort={supported} />
-  }), [rowCount, pageSize, eventQueueTableInfo, supported]);
   const getRowClassName = useCallback((params) => supported ? queueStripeClass({ index: params.indexRelativeToCurrentPage }) : "", [supported]);
   const gridSortModel = useMemo(() => supported ? sortModel : [sortModel[0]], [supported, sortModel]);
 
@@ -327,66 +320,13 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
             </Grid>
           </Paper>
         </Grid>
-      {supported && (
-        <Grid item xs={12}>
-          <QueueColumnSettings
-            key={layoutScope}
-            columns={columns}
-            sortModel={sortModel}
-            preferences={columnPreferences}
-            sortPreferences={sortPreferences}
-            readability={readability}
-            sizing={layout.sizing}
-            resizeToWidth={layout.resizeToWidth}
-            workspaceExpanded={workspaceExpanded}
-            onToggleWorkspace={flexWorkspace ? toggleWorkspace : undefined}
-            workspaceSummary={workspaceSummary}
-          />
-        </Grid>
-      )}
-      <Grid item xs={12} ref={viewportRef} style={{ minHeight: flexWorkspace ? undefined : 300, minWidth: 0,
-        ...(virtualizeRows && !flexWorkspace ? { height: "var(--foi-queue-viewport-height, clamp(320px, 55vh, 520px))" } : {}) }}
-        className={clsx(classes.root, supported && "foi-queue-layout", virtualizeRows && "foi-queue-viewport",
-          flexWorkspace && "foi-queue-flex", workspaceExpanded && "foi-queue-expanded")}
-        data-foi-fit-width={process.env.NODE_ENV === "development" && supported ? layout.viewportWidth || undefined : undefined}
-        onPointerDownCapture={layout.onPointerDownCapture} onClickCapture={layout.onClickCapture}
-        onDoubleClickCapture={layout.onDoubleClickCapture} onKeyDownCapture={layout.onKeyDownCapture}
-        >
-        <DataGrid
-          autoHeight={!virtualizeRows}
-          className={clsx("foi-data-grid", supported && readability.wrapText && "foi-queue-wrap")}
-          getRowId={getRowId}
-          rows={rows}
-          columns={layout.gridColumns}
-          rowHeight={supported && readability.wrapText ? 46 : 30}
-          headerHeight={supported ? 58 : 50}
-          rowCount={rowCount}
-          pageSize={pageSize}
-          hideFooterSelectedRowCount={true}
-          disableColumnMenu={true}
-          pagination
-          paginationMode="server"
-          page={pageSizeReady ? page : 0}
-          onPageChange={handlePageChange}
-          onPageSizeChange={handlePageSizeChange}
-          {...(supported && {
-            columnVisibilityModel,
-            onColumnVisibilityModelChange: handleColumnVisibilityChange
-          })}
-          components={gridComponents}
-          sortingOrder={sortingOrder}
-          sortModel={gridSortModel}
-          sortingMode={"server"}
-          onSortModelChange={handleSortChange}
-          getRowClassName={getRowClassName}
-          onRowClick={renderReviewRequest}
-          loading={isEventsLoading}
-        />
-        {supported && <>
-          <div ref={layout.dragGhostRef} aria-hidden="true" hidden className="foi-queue-drag-ghost" />
-          <div ref={layout.dropIndicatorRef} aria-hidden="true" hidden className="foi-queue-drop-indicator" />
-        </>}
-      </Grid>
+      <ServerQueueGrid workspace={workspace} columns={columns} workspaceSummary={workspaceSummary}
+        wrapperClassName={classes.root} rows={rows} getRowId={getRowId} rowCount={rowCount}
+        pageSize={pageSize} page={page} pageSizeReady={pageSizeReady}
+        handlePageChange={handlePageChange} handlePageSizeChange={handlePageSizeChange}
+        defaultSortModel={eventQueueTableInfo.sort} sortingOrder={sortingOrder} gridSortModel={gridSortModel}
+        handleSortChange={handleSortChange} getRowClassName={getRowClassName}
+        renderReviewRequest={renderReviewRequest} loading={isEventsLoading} />
       </>
     )}
     </>

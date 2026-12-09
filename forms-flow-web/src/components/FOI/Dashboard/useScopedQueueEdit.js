@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useReducer } from "react";
 
 // Keep pending snapshots by account + layout scope, not just the last tab.
 // Completion of an old request can settle its own scope but cannot change
@@ -8,7 +8,7 @@ export const useScopedQueueEdit = (scope, owner) => {
   if (!cache.current || cache.current.owner !== owner) cache.current = { owner, edits: new Map() };
   const store = cache.current;
   const mounted = useRef(false);
-  const [, setRevision] = useState(0);
+  const [, notifyEditChanged] = useReducer(revision => revision + 1, 0);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -18,7 +18,7 @@ export const useScopedQueueEdit = (scope, owner) => {
     if (!mounted.current || cache.current !== store) return;
     if (value === null) store.edits.delete(scope);
     else store.edits.set(scope, value);
-    setRevision(previous => previous + 1);
+    notifyEditChanged();
   }, [store, scope]);
   return [getEdit(), setEdit, getEdit];
 };
