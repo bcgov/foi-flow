@@ -4,7 +4,7 @@ export const buildSearchResultCatalog = (columns) => columns
   .filter(column => column.hide !== true)
   .map(column => ({ ...column,
     ...(["flags", "axisRequestId", "axisrequestid", "requestnumber", "goToRecords"].includes(column.field) && { hideable: false }),
-    ...(column.field === "goToRecords" && { headerName: "RECORDS", sortable: false, filterable: false })
+    ...(column.field === "goToRecords" && { headerName: "RECORDS", sortable: false, filterable: false, autoFitValue: () => "Go to records" })
   }));
 
 export const getSearchHelperColumns = columns => columns.filter(column => column.hide === true);

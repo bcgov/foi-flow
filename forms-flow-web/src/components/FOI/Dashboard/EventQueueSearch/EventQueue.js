@@ -73,10 +73,14 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
 
   const columns = eventQueueTableInfo?.columns || emptyColumns;
   const queueKey = eventQueueLayoutKey(isMinistry, eventQueueTableInfo);
+  const rows = useMemo(() => {
+    return eventQueue?.data || [];
+  }, [eventQueue]);
+
   const { columnPreferences, supported, columnVisibilityModel, handleColumnVisibilityChange,
     persistPageSize, layoutScope, layout, sortPreferences, sortModel, virtualizeRows,
     flexWorkspace, workspaceExpanded, toggleWorkspace, viewportRef, readability } = useQueueWorkspace({
-    columns, queueKey, queueFilter: eventFilter, legacyPageSize: rowsState?.pageSize, userDetail, defaultSortModel: eventQueueTableInfo.sort, legacySortModel, dispatch
+    rows, rowsLoading: isEventsLoading, columns, queueKey, queueFilter: eventFilter, legacyPageSize: rowsState?.pageSize, userDetail, defaultSortModel: eventQueueTableInfo.sort, legacySortModel, dispatch
   });
   const filterLabel = {
     myRequests: "My requests", All: "My team's requests",
@@ -154,9 +158,6 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
     }));
   }, 500);
 
-  const rows = useMemo(() => {
-    return eventQueue?.data || [];
-  }, [eventQueue]);
 
 
   const renderReviewRequest = (e) => {

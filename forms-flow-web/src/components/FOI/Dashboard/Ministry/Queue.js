@@ -55,10 +55,14 @@ const Queue = ({ userDetail, tableInfo }) => {
 
   const columns = ministryQueueColumns;
   const queueKey = "ministry";
+  const rows = useMemo(() => {
+    return requestQueue?.data || [];
+  }, [requestQueue]);
+
   const { columnPreferences, supported, columnVisibilityModel, handleColumnVisibilityChange,
     persistPageSize, layoutScope, layout, sortPreferences, sortModel, virtualizeRows,
     flexWorkspace, workspaceExpanded, toggleWorkspace, viewportRef, readability } = useQueueWorkspace({
-    columns, queueKey, queueFilter: requestFilter, legacyPageSize: rowsState?.pageSize, userDetail, defaultSortModel: tableInfo.sort, legacySortModel, dispatch
+    rows, rowsLoading: isLoading, columns, queueKey, queueFilter: requestFilter, legacyPageSize: rowsState?.pageSize, userDetail, defaultSortModel: tableInfo.sort, legacySortModel, dispatch
   });
   const filterLabel = {
     myRequests: "My requests", All: "My team's requests",
@@ -113,9 +117,6 @@ const Queue = ({ userDetail, tableInfo }) => {
     }));
   }, 500);
 
-  const rows = useMemo(() => {
-    return requestQueue?.data || [];
-  }, [requestQueue]);
 
   const getRequestUrl = (row) => {
     if (!row.ministryrequestid) {

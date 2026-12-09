@@ -1,4 +1,4 @@
-import { cellTooltipRender, displayQueueFlagIcons } from "../utils";
+import { getIDNumber, cellTooltipRender, displayQueueFlagIcons } from "../utils";
 import { formatDate } from "../../../../helper/FOI/helper";
 import { StateEnum } from "../../../../constants/FOI/statusEnum";
 
@@ -41,6 +41,7 @@ export const ministryQueueColumns = [
     headerName: "ID NUMBER",
     width: 170,
     headerAlign: "left",
+    autoFitValue: getIDNumber,
     renderCell: cellTooltipRender,
     hideable: false,
   },

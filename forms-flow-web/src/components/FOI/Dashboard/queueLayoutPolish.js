@@ -1,4 +1,4 @@
-// IMP-02: measure visible content only, and scroll the grid's own viewport.
+// IMP-02: measure the loaded page on explicit auto-fit; scroll only the grid viewport.
 // No additional data fetch, private MUI state changes or persistence writes.
 const headerSelector = '.MuiDataGrid-columnHeader[data-field]';
 const cellSelector = '.MuiDataGrid-cell[data-field]';
@@ -38,10 +38,32 @@ export const getDragScroll = (root, point, elapsed) => {
   return delta ? { scroller, delta } : null;
 };
 
+// All current queue value getters use the row/value parameters. Do not call
+// renderCell (which may use React hooks or render tooltips/actions). A catalog
+// can supply autoFitValue when its visible text differs from the normal value.
+export const getQueueAutoFitText = (column, row) => {
+  if (!column || !row || column.field === "flags") return null;
+  try {
+    const params = { row, field: column.field, colDef: column, value: row[column.field] };
+    const value = column.autoFitValue ? column.autoFitValue(params)
+      : column.valueGetter ? column.valueGetter(params) : params.value;
+    const formatted = !column.autoFitValue && !column.renderCell && column.valueFormatter
+      ? column.valueFormatter({ ...params, value }) : value;
+    // Only displayable scalar text: never stringify arbitrary objects or
+    // inspect description/tooltip content that is not shown in the cell.
+    if (typeof formatted !== "string" && typeof formatted !== "boolean" &&
+        !Number.isFinite(formatted)) return null;
+    return String(formatted).trim() || null;
+  } catch (_) {
+    // One malformed row must not prevent the remaining rows from fitting.
+    return null;
+  }
+};
+
 // Measure intrinsic, single-line text width in the same font and casing as
 // the actual cell. One hidden probe per value, one batched layout read; this
 // only runs on explicit auto-fit, never on every pointer move.
-export const measureColumnContent = (root, column, currentWidth) => {
+export const measureColumnContent = (root, column, currentWidth, rows = []) => {
   if (!root || !column) return null;
   const header = Array.from(root.querySelectorAll(headerSelector)).find((element) => element.getAttribute('data-field') === column.field);
   if (!header) return null;
@@ -54,7 +76,7 @@ export const measureColumnContent = (root, column, currentWidth) => {
     const outer = view.getComputedStyle(element);
     return { text, style: {
       fontFamily: style.fontFamily, fontSize: style.fontSize, fontStyle: style.fontStyle,
-      fontWeight: style.fontWeight, fontVariant: style.fontVariant, letterSpacing: style.letterSpacing,
+      fontWeight: style.fontWeight, fontVariant: style.fontVariant, fontVariantNumeric: style.fontVariantNumeric, letterSpacing: style.letterSpacing,
       textTransform: style.textTransform, fontStretch: style.fontStretch
     }, extra: px(outer.paddingLeft) + px(outer.paddingRight) + extra + 3 };
   };
@@ -63,11 +85,29 @@ export const measureColumnContent = (root, column, currentWidth) => {
   // A custom icon-only renderer cannot be measured reliably using text.
   // Preserve its current width rather than making icons disappear.
   let minimum = column.field === 'flags' ? currentWidth : 0;
+  const contentFor = cell => cell.querySelector('.foi-queue-cell-value, .table-cell-truncate, .MuiDataGrid-cellContent') || cell;
+  const measuredText = new Set();
   for (const cell of cells) {
-    const content = cell.querySelector('.foi-queue-cell-value, .table-cell-truncate') || cell;
+    const content = contentFor(cell);
     const text = content.textContent?.trim();
-    if (text) values.push(measure(cell, content, text));
+    if (text) {
+      values.push(measure(cell, content, text));
+      measuredText.add(text);
+    }
     else if (cell.querySelector('svg, img, button, [role="img"]')) minimum = Math.max(minimum, currentWidth);
+  }
+  // Use a rendered cell's real font, padding and text transformation for
+  // unmounted rows. Keep rendered measurements too, including special UI.
+  // If there is no cell to sample (empty/loading grid), retain header-only fit.
+  if (cells.length && Array.isArray(rows) && column.field !== "flags") {
+    const sample = cells.find(cell => contentFor(cell).textContent?.trim()) || cells[0];
+    const template = measure(sample, contentFor(sample), "");
+    for (const row of rows) {
+      const text = getQueueAutoFitText(column, row);
+      if (!text || measuredText.has(text)) continue;
+      measuredText.add(text);
+      values.push({ ...template, text });
+    }
   }
   const probe = doc.createElement('div');
   probe.setAttribute('aria-hidden', 'true');

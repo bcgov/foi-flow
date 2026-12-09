@@ -2,7 +2,7 @@ import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { normalizeColumnLayout } from "./columnPreferences";
 import { observeQueueViewportWidth, useQueueLayoutInteractions } from "./useQueueLayoutInteractions";
-import { edgeScrollDelta, measureColumnContent } from "./queueLayoutPolish";
+import { edgeScrollDelta, measureColumnContent, getQueueAutoFitText } from "./queueLayoutPolish";
 import { queueViewportHeight, useQueueViewport } from "./useQueueViewport";
 
 const columns = [
@@ -15,9 +15,9 @@ const layout = normalizeColumnLayout(columns);
 const rect = (left, width) => ({ x: left, y: 0, left, right: left + width, top: 0, bottom: 50, width, height: 50 });
 let result;
 let renderCount = 0;
-const Harness = ({ preferences, scope = "intake", sort }) => {
+const Harness = ({ preferences, scope = "intake", sort, rows, rowsLoading }) => {
   renderCount++;
-  result = useQueueLayoutInteractions({ columns, preferences, scope });
+  result = useQueueLayoutInteractions({ columns, preferences, scope, rows, rowsLoading });
   return <div ref={result.gridRef} onPointerDownCapture={result.onPointerDownCapture} onClickCapture={result.onClickCapture} onDoubleClickCapture={result.onDoubleClickCapture} onKeyDownCapture={result.onKeyDownCapture} data-testid="grid">
     {result.gridColumns.map((column) => <div key={column.field} role="columnheader" data-field={column.field}
       className="MuiDataGrid-columnHeader" onClick={sort} data-testid={`header-${column.field}`}>
@@ -33,10 +33,10 @@ const pointer = (target, type, x, buttons = 1) => {
   Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } });
   fireEvent(target, event);
 };
-const mount = (overrides = {}) => {
+const mount = (overrides = {}, harnessProps = {}) => {
   const preferences = { supported: true, canPersist: true, columnLayout: layout, resizeColumn: jest.fn(), resizeColumns: jest.fn(), moveColumn: jest.fn(), ...overrides };
   const sort = jest.fn();
-  const ui = render(<Harness preferences={preferences} sort={sort} />);
+  const ui = render(<Harness preferences={preferences} sort={sort} {...harnessProps} />);
   screen.getByTestId("grid").getBoundingClientRect = () => rect(0, 600);
   [["flags", 0, 80], ["axisRequestId", 80, 160], ["a", 240, 120], ["b", 360, 180]].forEach(([field, x, w]) => {
     screen.getByTestId(`header-${field}`).getBoundingClientRect = () => rect(x, w);
@@ -517,4 +517,64 @@ test("a late scrollbar measurement updates fitted definitions without saving pre
     act(() => mocks.resize.notify());
     expect(result.gridColumns).toBe(definitions);
   } finally { ui.unmount(); mocks.restore(); }
+});
+
+
+test("auto-fit considers the longest unmounted row without creating grid cells", () => {
+  const { preferences } = mount({}, { rows: [{ a: "short" }, { a: "x".repeat(20) }] });
+  const measurement = mockIntrinsicWidths();
+  try {
+    appendCell("a", "short");
+    fireEvent.doubleClick(screen.getByTestId("separator-a"), { button: 0, clientX: 359 });
+    expect(preferences.resizeColumns).toHaveBeenCalledTimes(1);
+    expect(preferences.resizeColumns).toHaveBeenCalledWith({ a: 213, b: 87 });
+    expect(screen.getByTestId("grid").querySelectorAll('.MuiDataGrid-cell[data-field="a"]')).toHaveLength(1);
+    expect(document.querySelector('div[aria-hidden="true"][style*="-100000px"]')).toBeNull();
+  } finally { measurement.mockRestore(); }
+});
+
+test("auto-fit uses the latest loaded page after a scope change", () => {
+  const { preferences, sort, rerender } = mount({}, { rows: [{ a: "x".repeat(25) }] });
+  const measurement = mockIntrinsicWidths();
+  try {
+    appendCell("a", "short");
+    rerender(<Harness preferences={preferences} scope="intake:All" sort={sort} rows={[{ a: "x".repeat(15) }]} />);
+    fireEvent.doubleClick(screen.getByTestId("separator-a"), { button: 0, clientX: 359 });
+    expect(preferences.resizeColumns).toHaveBeenCalledTimes(1);
+    expect(preferences.resizeColumns).toHaveBeenCalledWith({ a: 163, b: 137 });
+  } finally { measurement.mockRestore(); }
+});
+
+test("auto-fit does not persist widths while new rows are loading", () => {
+  const { preferences } = mount({}, { rows: [{ a: "x".repeat(25) }], rowsLoading: true });
+  const measurement = mockIntrinsicWidths();
+  try {
+    appendCell("a", "short");
+    fireEvent.doubleClick(screen.getByTestId("separator-a"), { button: 0, clientX: 359 });
+    fireEvent.keyDown(screen.getByTestId("header-a"), { altKey: true, shiftKey: true, key: "End" });
+    expect(preferences.resizeColumns).not.toHaveBeenCalled();
+  } finally { measurement.mockRestore(); }
+});
+
+test("offscreen text uses actual getter and formatter values rather than raw objects", () => {
+  const row = { firstName: "Alex", lastName: "Example", amount: 0, object: { hidden: "not displayable" } };
+  expect(getQueueAutoFitText({ field: "applicantName", valueGetter: p => `${p.row.lastName}, ${p.row.firstName}` }, row)).toBe("Example, Alex");
+  expect(getQueueAutoFitText({ field: "amount", valueFormatter: p => `$${p.value}` }, row)).toBe("$0");
+  expect(getQueueAutoFitText({ field: "amount" }, row)).toBe("0");
+  expect(getQueueAutoFitText({ field: "object" }, row)).toBeNull();
+  expect(getQueueAutoFitText({ field: "missing" }, row)).toBeNull();
+});
+
+test("offscreen display accessors preserve custom IDs and actions without invoking renderCell", () => {
+  const renderCell = jest.fn(() => { throw new Error("do not call renderer"); });
+  expect(getQueueAutoFitText({ field: "axisRequestId", autoFitValue: p => p.row.idNumber, renderCell }, { idNumber: "PD-2026-123" })).toBe("PD-2026-123");
+  expect(getQueueAutoFitText({ field: "goToRecords", autoFitValue: () => "Go to records", renderCell }, {})).toBe("Go to records");
+  expect(getQueueAutoFitText({ field: "flags", renderCell }, { flags: "unexpected" })).toBeNull();
+  expect(renderCell).not.toHaveBeenCalled();
+});
+
+test("a malformed offscreen value is skipped and does not affect other rows or fields", () => {
+  const column = { field: "a", valueGetter: p => p.row.a.trim() };
+  expect(getQueueAutoFitText(column, { a: null })).toBeNull();
+  expect(getQueueAutoFitText(column, { a: " valid ", b: "irrelevant" })).toBe("valid");
 });

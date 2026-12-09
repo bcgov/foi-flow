@@ -20,7 +20,8 @@ const QueueSearchResultsGrid = ({ queueKey, userDetail, columns: sourceColumns,
   const { columnPreferences, supported, columnVisibilityModel, handleColumnVisibilityChange,
     layoutScope, layout, virtualizeRows, flexWorkspace, workspaceExpanded, toggleWorkspace,
     viewportRef, readability } = useQueueWorkspace({ columns, queueKey, userDetail,
-    defaultSortModel: emptySort, legacySortModel: gridProps.sortModel, dispatch, manageSort: false });
+    defaultSortModel: emptySort, legacySortModel: gridProps.sortModel, dispatch, manageSort: false,
+    rows: gridProps.rows, rowsLoading: gridProps.loading });
   const gridColumns = useMemo(() => [...layout.gridColumns, ...helpers], [layout.gridColumns, helpers]);
   const visibility = useMemo(() => searchResultVisibility(columnVisibilityModel, helpers), [columnVisibilityModel, helpers]);
   const stripeRows = useCallback(params => {

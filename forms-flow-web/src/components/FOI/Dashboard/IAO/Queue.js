@@ -67,10 +67,14 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
   // OI has its own catalog and saved layout. Retain the prior safety guard
   // for mixed-role accounts whose OI filter and catalog do not agree.
   const queueKey = isOITeam && tableInfo?.queueKey !== "oi" ? undefined : tableInfo?.queueKey;
+  const rows = useMemo(() => {
+    return requestQueue?.data || [];
+  }, [requestQueue]);
+
   const { columnPreferences, supported, columnVisibilityModel, handleColumnVisibilityChange,
     persistPageSize, layoutScope, layout, sortPreferences, sortModel, virtualizeRows,
     flexWorkspace, workspaceExpanded, toggleWorkspace, viewportRef, readability } = useQueueWorkspace({
-    columns, queueKey, queueFilter: requestFilter, legacyPageSize: rowsState?.pageSize, userDetail, defaultSortModel: tableInfo.sort, legacySortModel, dispatch
+    rows, rowsLoading: isLoading, columns, queueKey, queueFilter: requestFilter, legacyPageSize: rowsState?.pageSize, userDetail, defaultSortModel: tableInfo.sort, legacySortModel, dispatch
   });
   const filterLabel = {
     myRequests: "My requests", All: "My team's requests",
@@ -118,9 +122,6 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
   }, [dispatch, page, pageSize, pageSizeReady, sortModel, keyword, requestFilter, filterFields, userDetail, supported, queueKey, columnPreferences.loading]);
 
 
-  const rows = useMemo(() => {
-    return requestQueue?.data || [];
-  }, [requestQueue]);
 
   const requestFilterChange = (filter) => {
     if (filter === requestFilter) {

@@ -1,5 +1,5 @@
 import React from "react";
-import { cellTooltipRender, LightTooltip } from "../utils";
+import { getIDNumber, cellTooltipRender, LightTooltip } from "../utils";
 
 // Render actual content, not a permanently truncated 25-character preview.
 // The shared layout CSS handles truncation or two-line wrapping by width.
@@ -27,6 +27,7 @@ export const renderEventContent = (params) => {
       headerAlign: "left",
       // width: 160,
       flex: 1,
+      autoFitValue: getIDNumber,
       renderCell: cellTooltipRender
     },
     {

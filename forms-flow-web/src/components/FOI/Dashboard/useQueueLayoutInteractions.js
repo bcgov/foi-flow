@@ -123,7 +123,7 @@ export const observeQueueViewportWidth = (gridNode, onWidth) => {
 
 // Independent interactions, using the Community grid's normal colDef props.
 // No internal grid state mutation, Pro feature switches, or extra dependency.
-export const useQueueLayoutInteractions = ({ columns, preferences, scope }) => {
+export const useQueueLayoutInteractions = ({ columns, preferences, scope, rows, rowsLoading = false }) => {
   const gridRef = useRef(null);
   const [gridNode, setGridNode] = useState(null);
   const [viewportWidth, setViewportWidth] = useState(0);
@@ -181,7 +181,7 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope }) => {
   const baseDefinitions = useMemo(() => preferences.supported
     ? getLayoutColumnDefinitions(columns, preferences.columnLayout, null, viewportWidth)
     : columns, [columns, preferences.supported, preferences.columnLayout, viewportWidth]);
-  latest.current = { columns, preferences, scope, baseDefinitions, viewportWidth };
+  latest.current = { columns, preferences, scope, baseDefinitions, viewportWidth, rows, rowsLoading };
 
   const decoratedColumns = useMemo(() => {
     if (!preferences.supported) return columns;
@@ -244,7 +244,8 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope }) => {
     const root = gridRef.current;
     const info = sizingFor(state, field, root, allowLeft);
     if (!info) return;
-    const width = measureColumnContent(root, info.column, info.width);
+    if (state.rowsLoading) return;
+    const width = measureColumnContent(root, info.column, info.width, state.rows);
     if (!Number.isFinite(width)) return;
     const changes = getPairedColumnWidths(info.column, info.neighbor, info.width, info.neighborWidth, width);
     if (changes && changes[field] !== info.width) commitResize(state, changes);

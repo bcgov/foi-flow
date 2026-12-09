@@ -9,13 +9,13 @@ import { useQueueViewport } from "./useQueueViewport";
 
 // Common preference, interaction and viewport wiring. Callers retain their
 // own data source, sort mapping, row rendering and authorization paths.
-export const useQueueWorkspace = ({ columns, queueKey: baseQueueKey, queueFilter, legacyPageSize, userDetail, defaultSortModel, legacySortModel, dispatch, manageSort = true }) => {
+export const useQueueWorkspace = ({ columns, queueKey: baseQueueKey, queueFilter, legacyPageSize, userDetail, defaultSortModel, legacySortModel, dispatch, manageSort = true, rows, rowsLoading }) => {
   const queueKey = queueFilter === undefined ? baseQueueKey : getQueueFilterLayoutKey(baseQueueKey, queueFilter);
   const preferenceState = useSelector((state) => state.userPreferences);
   const columnPreferences = useQueueColumnPreferences({ columns, queueKey, userDetail, preferenceState, dispatch, legacyPageSize });
   const { supported, columnVisibilityModel, handleColumnVisibilityChange, persistPageSize } = columnPreferences;
   const layoutScope = JSON.stringify([userDetail?.sub ?? userDetail?.preferred_username, queueKey]);
-  const layout = useQueueLayoutInteractions({ columns, preferences: columnPreferences, scope: layoutScope });
+  const layout = useQueueLayoutInteractions({ columns, preferences: columnPreferences, scope: layoutScope, rows, rowsLoading });
   const sortPreferences = useQueueSortPreferences({
     columns, defaultSortModel, queueKey: manageSort ? queueKey : undefined, userDetail,
     preferenceState, canPersist: columnPreferences.canPersist,
