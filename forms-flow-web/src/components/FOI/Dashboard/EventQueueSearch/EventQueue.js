@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState, useContext } from "react";
-import { DataGrid } from "@mui/x-data-grid";
+import React, { useCallback, useEffect, useMemo, useState, useContext } from "react";
+import { ServerQueueGrid } from "../QueueGridSurface";
 import "../dashboard.scss";
 import useStyles from "../CustomStyle";
 import { useDispatch, useSelector } from "react-redux";
@@ -20,8 +20,32 @@ import InputAdornment from "@mui/material/InputAdornment";
 import InputBase from "@mui/material/InputBase";
 import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
-import { CustomFooter } from "../CustomFooter"
 import { ActionContext } from "./ActionContext";
+import { useQueueWorkspace } from "../useQueueWorkspace";
+import { queueStripeClass } from "../queueCellPresentation";
+import { eventQueueLayoutKey, hasEventDateFilter } from "./EventQueueColumns";
+
+const getRowId = (row) => row.id;
+const sortingOrder = ["asc", "desc"];
+const emptyColumns = [];
+
+const filterFields = [
+    "createdat",
+    "axisRequestId",
+    "creatorFormatted",
+    "assignedToFormatted",
+    "userFormatted",
+    "notification"
+  ];
+
+const ministryFilterFields = [
+    "createdat",
+    "axisRequestId",
+    "creatorFormatted",
+    "ministryAssignedToFormatted",
+    "userFormatted",
+    "notification"
+  ];
 
 const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
   const dispatch = useDispatch();
@@ -35,53 +59,52 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
   const { showEventQueueTable } = useContext(ActionContext);
   const [loading, setLoading] = useState(false);
 
-  const filterFields = [
-    "createdat",
-    "axisRequestId",
-    "creatorFormatted",
-    "assignedToFormatted",
-    "userFormatted",    
-    "notification"
-  ];
-
-  const ministryFilterFields = [
-    "createdat",
-    "axisRequestId",
-    "creatorFormatted",
-    "ministryAssignedToFormatted",
-    "userFormatted",    
-    "notification"
-  ];
-
   const eventQueueParams = useSelector((state) => state.foiRequests.eventQueueParams);
   const rowsState = useSelector((state) => state.foiRequests.eventQueueParams?.rowsState);
-  const sortModel = useSelector((state) => state.foiRequests.eventQueueParams?.sortModel || eventQueueTableInfo.sort);
+  const legacySortModel = useSelector((state) => state.foiRequests.eventQueueParams?.sortModel || eventQueueTableInfo.sort);
 
-  let serverSortModel;
 
   const keyword = useSelector((state) => state.foiRequests.eventQueueParams?.keyword);
   const eventFilter = useSelector((state) => state.foiRequests.eventQueueFilter);
   const dateFilter = useSelector((state) => state.foiRequests.eventQueueParams.dateFilter);
 
-  useEffect(() => {
-    if (!showEventQueueTable) {
-      setLoading(false);
-      return;
-    } 
+  const columns = eventQueueTableInfo?.columns || emptyColumns;
+  const queueKey = eventQueueLayoutKey(isMinistry, eventQueueTableInfo);
+  const rows = useMemo(() => {
+    return eventQueue?.data || [];
+  }, [eventQueue]);
 
-    const { dateRangeType, fromDate, toDate } = dateFilter || {};
-    if (!dateRangeType || !fromDate || !toDate) {
+  const workspace = useQueueWorkspace({
+    rows, rowsLoading: isEventsLoading, columns, queueKey, queueFilter: eventFilter, legacyPageSize: rowsState?.pageSize, userDetail, defaultSortModel: eventQueueTableInfo.sort, legacySortModel, dispatch
+  });
+  const { columnPreferences, supported, persistPageSize, sortPreferences, sortModel, workspaceExpanded } = workspace;
+  const filterLabel = {
+    myRequests: "My requests", All: "My team's requests",
+    watchingRequests: "Watching requests", unassignedRequests: "Unassigned requests"
+  }[eventFilter] || "Event queue";
+  const workspaceSummary = `Event queue · ${filterLabel}${workspaceExpanded && keyword ? " · Search active" : ""}`;
+  const rowCount = eventQueue?.meta?.total || 0;
+  const pageSize = Number(columnPreferences.pageSize ?? rowsState?.pageSize) || 100;
+  const page = rowsState?.page || 0;
+  const pageSizeReady = !columnPreferences.canPersist || Number(rowsState?.pageSize) === pageSize;
+  useEffect(() => {
+    if (!pageSizeReady) dispatch(setEventQueueParams({ ...eventQueueParams, rowsState: { ...rowsState, page: 0, pageSize } }));
+  }, [pageSizeReady, dispatch, eventQueueParams, rowsState, pageSize]);
+  const getRowClassName = useCallback((params) => supported ? queueStripeClass({ index: params.indexRelativeToCurrentPage }) : "", [supported]);
+  const gridSortModel = useMemo(() => supported ? sortModel : [sortModel[0]], [supported, sortModel]);
+
+  useEffect(() => {
+    if (!hasEventDateFilter(showEventQueueTable, dateFilter)) {
       setLoading(false);
       return;
     }
-
-    serverSortModel = updateEventSortModel(sortModel, isMinistry);
-    
+    if ((supported && columnPreferences.loading) || !pageSizeReady) return;
+    const serverSortModel = updateEventSortModel(sortModel, isMinistry);
     if (isMinistry) {
       dispatch(
         fetchFOIMinistryEventListByPage(
-          rowsState.page + 1,
-          rowsState.pageSize,
+          page + 1,
+          pageSize,
           serverSortModel,
           ministryFilterFields,
           keyword,
@@ -95,12 +118,12 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
     } else {
       dispatch(
         fetchFOIEventListByPage(
-          rowsState.page + 1,
-          rowsState.pageSize,
+          page + 1,
+          pageSize,
           serverSortModel,
           filterFields,
           keyword,
-          eventFilter, 
+          eventFilter,
           userDetail.preferred_username,
           dateFilter?.dateRangeType,
           dateFilter?.fromDate,
@@ -109,9 +132,8 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
       );
     }
     setLoading(true)
-  }, [rowsState, sortModel, keyword, eventFilter]); 
-  
-  const eventColumnsRef = React.useRef(eventQueueTableInfo?.columns || []);
+  }, [dispatch, page, pageSize, pageSizeReady, sortModel, keyword, eventFilter, dateFilter, showEventQueueTable, isMinistry, userDetail.preferred_username, supported, columnPreferences.loading]);
+
 
   const requestFilterChange = (filter) => {
     if (filter === eventFilter) {
@@ -129,14 +151,11 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
     }));
   }, 500);
 
-  const rows = useMemo(() => {
-    return eventQueue?.data || [];
-  }, [JSON.stringify(eventQueue)]);
 
 
   const renderReviewRequest = (e) => {
     let url = ''
-    
+
     if (e.row?.notificationType?.toLowerCase()?.includes('comments')) {
       url = redirectToComments(isMinistry, e.row.rawrequestid, e.row.requestid, e.row.ministryrequestid)
     }
@@ -145,7 +164,7 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
     }
     else {
       url = redirectToRequestView(isMinistry, e.row.rawrequestid, e.row.requestid, e.row.ministryrequestid)
-    }    
+    }
     dispatch(push(url));
 
   }
@@ -186,9 +205,22 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
     }
     else {
       url = `/foi/foirequests/${requestid}/ministryrequest/${ministryrequestid}/records`
-    }   
+    }
     return url;
   }
+
+  const changeSort = sortPreferences.changeSort;
+  const handleSortChange = useCallback((model) => {
+    if (!model) return;
+    if (supported) changeSort(model);
+    else if (model.length) dispatch(setEventQueueParams({ ...eventQueueParams, sortModel: model }));
+  }, [supported, changeSort, dispatch, eventQueueParams]);
+  const handlePageChange = useCallback((newPage) => dispatch(setEventQueueParams({ ...eventQueueParams, rowsState: { ...rowsState, page: newPage } })), [dispatch, eventQueueParams, rowsState]);
+  const handlePageSizeChange = useCallback((newPageSize) => {
+    if (Number(newPageSize) === pageSize) return;
+    if (supported) persistPageSize(newPageSize);
+    dispatch(setEventQueueParams({ ...eventQueueParams, rowsState: { ...rowsState, page: 0, pageSize: Number(newPageSize) } }));
+  }, [dispatch, eventQueueParams, rowsState, supported, persistPageSize, pageSize]);
 
   if (eventQueue === null && loading) {
     return (
@@ -198,18 +230,11 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
     );
   }
 
-  const handleSortChange = (model) => {
-    if (model.length === 0) {
-      return;
-    }
-    dispatch(setEventQueueParams({...eventQueueParams, sortModel: model}));
-  };
-
   return (
     <>
     { loading && (
       <>
-        <Grid item container alignItems="center" xs={12}>
+        <Grid item container alignItems="center" xs={12} className="foi-queue-search-controls">
           <Paper
             component={Grid}
             sx={{
@@ -235,7 +260,7 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
                 backgroundColor: "rgba(56,89,138,0.1)",
               }}
             >
-              <label className="hideContent" for="filter">Search in Queue</label>
+              <label className="hideContent" htmlFor="filter">Search in Queue</label>
               <InputBase
                 id="filter"
                 placeholder="Search in Queue ..."
@@ -295,43 +320,15 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
             </Grid>
           </Paper>
         </Grid>
-        <Grid item xs={12} style={{ minHeight: 300 }} className={classes.root}>      
-          <DataGrid
-            autoHeight
-            className="foi-data-grid"
-            getRowId={(row) => row.id}
-            rows={rows}
-            columns={eventColumnsRef.current}
-            rowHeight={30}
-            headerHeight={50}
-            rowCount={eventQueue?.meta?.total || 0}
-            pageSize={rowsState?.pageSize}
-            hideFooterSelectedRowCount={true}
-            disableColumnMenu={true}
-            pagination
-            paginationMode="server"
-            page={rowsState?.page}
-            onPageChange={(newPage) => dispatch(setEventQueueParams({...eventQueueParams, rowsState: {...rowsState, page: newPage}}))}
-            onPageSizeChange={(newpageSize) =>
-              dispatch(setEventQueueParams({...eventQueueParams, rowsState: {...rowsState, pageSize: newpageSize}}))
-            }
-            components={{
-              Footer: ()=> <CustomFooter rowCount={eventQueue?.meta?.total || 0} defaultSortModel={eventQueueTableInfo.sort} footerFor={"queue"}></CustomFooter>
-            }}
-            sortingOrder={["asc", "desc"]}
-            sortModel={[sortModel[0]]}
-            sortingMode={"server"}
-            onSortModelChange={(model) => {
-              if (model) {
-                handleSortChange(model);
-              }
-            }}
-            onRowClick={renderReviewRequest}
-            loading={isEventsLoading}
-          />
-        </Grid>
+      <ServerQueueGrid workspace={workspace} columns={columns} workspaceSummary={workspaceSummary}
+        wrapperClassName={classes.root} rows={rows} getRowId={getRowId} rowCount={rowCount}
+        pageSize={pageSize} page={page} pageSizeReady={pageSizeReady}
+        handlePageChange={handlePageChange} handlePageSizeChange={handlePageSizeChange}
+        defaultSortModel={eventQueueTableInfo.sort} sortingOrder={sortingOrder} gridSortModel={gridSortModel}
+        handleSortChange={handleSortChange} getRowClassName={getRowClassName}
+        renderReviewRequest={renderReviewRequest} loading={isEventsLoading} />
       </>
-    )} 
+    )}
     </>
   );
 };

@@ -1,5 +1,5 @@
-import React from "react";
-import { useDispatch, useSelector, useContext } from "react-redux";
+import React, { useMemo } from "react";
+import { useDispatch, useSelector } from "react-redux";
 import { push } from "connected-react-router";
 import FOI_COMPONENT_CONSTANTS from "../../../../constants/FOI/foiComponentConstants";
 import Grid from "@mui/material/Grid";
@@ -30,7 +30,7 @@ const useStyles = makeStyles(() => ({
 
 const Dashboard = ({ userDetail }) => {
   const user = useSelector((state) => state.user.userDetail);
-  const tableInfo = getTableInfo(user.groups);
+  const tableInfo = useMemo(() => getTableInfo(user.groups), [user.groups]);
   const eventQueueTableInfo = getIAOEventQueueTableInfo();
   const classes = useStyles();
   const dispatch = useDispatch();
@@ -62,7 +62,7 @@ const Dashboard = ({ userDetail }) => {
       <Grid
         container
         direction="row"
-        className="foi-grid-container"
+        className="foi-grid-container foi-iao-dashboard foi-dashboard-workspace"
         spacing={1}
       >
         <Grid
@@ -211,6 +211,7 @@ const Dashboard = ({ userDetail }) => {
             container
             direction="row"
             spacing={1}
+            className="foi-iao-queue-workspace foi-queue-workspace"
             // className={clsx({
             //   [classes.hidden]: showAdvancedSearch || showEventQueue,
             // })}
@@ -226,6 +227,7 @@ const Dashboard = ({ userDetail }) => {
             container
             direction="row"
             spacing={2}
+            className="foi-queue-workspace"
             sx={{
               marginTop: "2em",
             }}
@@ -241,6 +243,7 @@ const Dashboard = ({ userDetail }) => {
             container
             direction="row"
             spacing={2}
+            className="foi-queue-workspace"
             sx={{
               marginTop: "2em",
             }}
@@ -256,6 +259,7 @@ const Dashboard = ({ userDetail }) => {
             container
             direction="row"
             spacing={2}
+            className="foi-queue-workspace"
             sx={{
               marginTop: "2em",
             }}

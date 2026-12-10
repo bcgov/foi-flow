@@ -54,7 +54,7 @@ const CustomPageSize = ({apiRef, pageSize}) => {
     );
 };
   
-export const CustomFooter = ({rowCount, defaultSortModel, footerFor}) => {
+export const CustomFooter = ({rowCount, defaultSortModel, footerFor, preserveSort = false}) => {
     const dispatch = useDispatch();
   
     const apiRef = useGridApiContext();
@@ -69,11 +69,12 @@ export const CustomFooter = ({rowCount, defaultSortModel, footerFor}) => {
     useEffect(() => {
       if(resumeDefaultSorting) {
         if((showAdvancedSearch && footerFor == 'advancedsearch') || (!showAdvancedSearch && footerFor != 'advancedsearch')) {
-          apiRef.current.setSortModel(defaultSortModel);
+          // The POC queue restores its own saved sort. Other views keep the legacy reset.
+          if (!preserveSort) apiRef.current.setSortModel(defaultSortModel);
           dispatch(setResumeDefaultSorting(false));
         }
       }
-    }, [resumeDefaultSorting]);
+    }, [resumeDefaultSorting, showAdvancedSearch, footerFor, preserveSort, defaultSortModel, apiRef, dispatch]);
   
     return (
       <Grid

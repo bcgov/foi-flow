@@ -1,0 +1,242 @@
+// Scoped to participating request and event queues.
+.foi-queue-layout {
+  .MuiDataGrid-columnHeader {
+    padding-left: 4px !important;
+    padding-right: 5px !important;
+  }
+  .MuiDataGrid-columnHeaderTitleContainer,
+  .MuiDataGrid-columnHeaderTitleContainerContent {
+    min-width: 0;
+    overflow: hidden;
+  }
+  .MuiDataGrid-columnHeaderTitle,
+  .foi-layout-title {
+    min-width: 0;
+    max-width: 100%;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.2;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  // Keep cell contents at actual column width; preserve the existing custom
+  // tooltip/rendered values and only constrain their known truncation wrapper.
+  .MuiDataGrid-cell[data-field]:not(.foi-queue-cell-flags) {
+    padding-left: 5px !important;
+    padding-right: 5px !important;
+  }
+  // MUI v5 may append a fieldless EmptyCell based on the outer viewport
+  // width. Our fitted data columns already account for the vertical scrollbar.
+  // The filler must not create horizontal overflow or inherit data-cell padding.
+  // Real cells (including the last visible/virtualized column) have data-field.
+  .MuiDataGrid-row > .MuiDataGrid-cell:not([data-field]) {
+    display: none !important;
+    padding: 0 !important;
+  }
+  .foi-queue-cell-value,
+  .MuiDataGrid-cell .table-cell-truncate {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    line-height: 1.3;
+  }
+  .foi-queue-wrap .foi-queue-cell-wrap {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    max-height: 2.6em;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+  .foi-queue-cell-numeric {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+  .MuiDataGrid-row.foi-queue-stripe:not(.Mui-selected):not(:hover):not(:focus-within) {
+    background-color: #f0f4f8;
+  }
+  .MuiDataGrid-row.foi-queue-stripe:not(.Mui-selected):hover {
+    background-color: #e3eaf2;
+  }
+  .foi-layout-movable {
+    cursor: grab;
+    user-select: none;
+    touch-action: pan-y;
+    &:active { cursor: grabbing; }
+  }
+  .foi-layout-resizable .MuiDataGrid-columnSeparator {
+    cursor: col-resize !important;
+    opacity: 1 !important;
+    touch-action: none;
+    pointer-events: auto;
+    .MuiDataGrid-iconSeparator {
+      visibility: visible;
+      color: #9ba9b8;
+    }
+    &:hover .MuiDataGrid-iconSeparator { color: #003366; }
+  }
+  .foi-layout-outer-edge .MuiDataGrid-columnSeparator {
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .foi-queue-drag-ghost[hidden], .foi-queue-drop-indicator[hidden] {
+    display: none !important;
+  }
+  .foi-queue-drag-ghost {
+    position: fixed;
+    top: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    padding: 6px 10px;
+    border: 1px solid #38598a;
+    border-radius: 4px;
+    background: rgba(245, 249, 255, 0.94);
+    box-shadow: 0 4px 12px rgba(0, 35, 70, 0.18);
+    color: #003366;
+    font-weight: 600;
+    line-height: 1.2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    z-index: 11;
+    pointer-events: none;
+    user-select: none;
+  }
+  .foi-queue-drop-indicator {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 3px;
+    background: #38598a;
+    box-shadow: 0 0 0 1px white;
+    z-index: 12;
+    pointer-events: none;
+  }
+}
+
+// Keep this scoped to the POC settings panel (which is outside the grid).
+.foi-queue-column-settings-panel {
+  padding: 12px 16px !important;
+}
+
+// Only a virtualized queue needs a viewport-sized content area.
+// Keep the existing page scroll when controls cannot fit on small screens.
+.foi-grid-container:has(.foi-queue-viewport) {
+  padding-bottom: 8px !important;
+  overflow: auto;
+}
+
+// The flex workspace replaces JS height calculations on modern browsers.
+// Fixed top clearance is retained for the existing application navbar.
+// Views without results and the classic/benchmark queue never match these rules.
+.foi-container:has(> .foi-dashboard-workspace > .foi-queue-workspace > .foi-queue-flex) {
+  padding-inline: 0 !important;
+}
+.foi-dashboard-workspace:has(> .foi-queue-workspace > .foi-queue-flex) {
+  box-sizing: border-box;
+  width: calc(100% - 16px) !important;
+  padding: 72px 12px 8px !important;
+  margin-top: 0 !important;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 12px;
+  overflow: auto;
+}
+.foi-dashboard-workspace:has(> .foi-queue-workspace > .foi-queue-flex) > .foi-dashboard-row2 {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+}
+.foi-queue-workspace:has(> .foi-queue-flex) {
+  // Do not shrink below the combined height of the controls and the minimum
+  // grid. On short windows the dashboard can scroll to reach all controls.
+  flex: 1 0 auto;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  min-width: 0;
+  width: 100%;
+  margin: 0 !important;
+  gap: 8px;
+}
+.foi-queue-workspace:has(> .foi-queue-flex) > .MuiGrid-item {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+}
+.foi-queue-workspace > .foi-queue-flex {
+  flex: 1 0 320px !important;
+  min-height: 320px;
+  display: flex;
+  flex-direction: column;
+}
+.foi-queue-workspace > .foi-queue-flex > .MuiDataGrid-root {
+  // A zero flex basis prevents the grid's intrinsic content height from
+  // sizing the workspace. MUI still receives a definite rendered height.
+  flex: 1 1 0;
+  height: 0;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+}
+.foi-queue-flex .MuiDataGrid-footerContainer {
+  margin-bottom: 0;
+}
+.foi-dashboard-workspace:has(> .foi-queue-workspace > .foi-queue-expanded) {
+  width: 100% !important;
+  padding-inline: 8px !important;
+  gap: 0;
+}
+// Keep controls mounted so the current search input, filters and settings
+// survive a mode change. The always-visible toggle restores them.
+.foi-dashboard-workspace:has(> .foi-queue-workspace > .foi-queue-expanded) > .foi-dashboard-row2,
+.foi-queue-workspace:has(> .foi-queue-expanded) > .foi-queue-search-controls {
+  display: none !important;
+}
+
+// Search cells contain existing hyperlinks, including tooltip-wrapped IDs.
+// Keep their destinations and click handlers; constrain only text geometry.
+.foi-search-result-layout {
+  .foi-advanced-search-result-cell a,
+  .MuiDataGrid-cell[data-field="goToRecords"] a {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    width: 100%;
+    line-height: 1.3;
+  }
+  .foi-advanced-search-result-cell a .MuiDataGrid-cellContent {
+    padding: 0;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .foi-queue-cell-numeric a { justify-content: flex-end; }
+  .foi-queue-wrap .foi-advanced-search-result-cell .table-cell-truncate {
+    white-space: normal;
+  }
+  .foi-queue-wrap .foi-advanced-search-result-cell a .MuiDataGrid-cellContent {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    max-height: 2.6em;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

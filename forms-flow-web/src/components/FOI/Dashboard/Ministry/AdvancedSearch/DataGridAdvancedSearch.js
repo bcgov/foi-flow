@@ -1,18 +1,17 @@
-import React, { useEffect, useContext } from "react";
-import { DataGrid } from '@mui/x-data-grid';
+import React, { useContext } from "react";
+import { useSearchResultQuery } from "../../useSearchResultQuery";
+import QueueSearchResultsGrid from "../../QueueSearchResultsGrid";
 import "../../dashboard.scss";
 import useStyles from "../../CustomStyle";
 import Loading from "../../../../../containers/Loading";
 import Grid from "@mui/material/Grid";
 import {
-  updateSortModel,
   getLDD,
   getRecordsDue,
   LightTooltip,
   displayQueueFlagIcons
 } from "../../utils";
 import { ActionContext } from "./ActionContext";
-import { ConditionalComponent } from "../../../../../helper/FOI/helper";
 import { useDispatch } from "react-redux";
 import Link from "@mui/material/Link";
 import { push } from "connected-react-router";
@@ -46,18 +45,9 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
   ];
   const [sortModel, setSortModel] = React.useState(advancedSearchParams?.sort || defaultSortModel);
 
-  useEffect(() => {
-    if (searchResults) {
-      setSearchLoading(true);
-      // page+1 here, because initial page value is 0 for mui-data-grid
-      handleUpdateSearchFilter({
-        page: rowsState.page + 1,
-        size: rowsState.pageSize,
-        sort: updateSortModel(sortModel),
-        userId: userDetail.preferred_username,
-      });
-    }
-  }, [rowsState, sortModel]);
+  useSearchResultQuery({ rowsState, sortModel, hasResults: Boolean(searchResults),
+    updateSearch: handleUpdateSearchFilter, setLoading: setSearchLoading,
+    userId: userDetail.preferred_username });
 
   const hyperlinkTooltipRenderCellforMinistry = (params) => {    
     let link;
@@ -165,25 +155,17 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
       cellClassName: 'foi-advanced-search-result-cell',
       valueGetter: getLDD,
     },
-    {
-      field: "cfrduedate",
-      headerName: "",
-      width: 0,
-      hide: true,
-      renderCell: (_params) => <span></span>,
-    },
   ];
 
-  if (searchResults?.data.filter(r => r.currentState === 'Closed').length > 0) {
-    columns.push({
+  columns.push({
       field: "closereason",
       headerName: "CLOSE REASON",
       headerAlign: "left",
       renderCell: hyperlinkRenderCellforMinistry,
       cellClassName: 'foi-advanced-search-result-cell',
       flex: 1,
-    }) 
-  }
+      hideByDefault: !searchResults?.data?.some(row => row.currentState === "Closed")
+    });
 
   if (advancedSearchComponentLoading && queryData) {
     return (
@@ -193,30 +175,21 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
     );
   }
 
+  if (!queryData) return null;
   return (
-    <ConditionalComponent condition={!!queryData}>
-      <Grid
-        item
-        xs={12}
-        className={classes.root}
-        container
-        direction="row"
-        spacing={1}
-      >
-        <Grid item xs={12}>
+      <>
+        <Grid item xs={12} className="foi-queue-search-controls">
           <h4 className="foi-request-queue-text">Search Results</h4>
         </Grid>
-        <Grid item xs={12} style={{ minHeight: 300 }}>
-          <DataGrid
-            autoHeight
+          <QueueSearchResultsGrid key="ministryAdvanced" queueKey="ministryAdvanced" userDetail={userDetail}
+            workspaceSummary="Ministry search results" workspaceClassName={classes.root}
             className="foi-data-grid"
             getRowId={(row) => row.idNumber}
             rows={searchResults?.data || []}
             columns={columns}
-            rowHeight={30}
-            headerHeight={50}
             rowCount={searchResults?.meta?.total || 0}
             pageSize={rowsState.pageSize}
+            page={rowsState.page}
             // rowsPerPageOptions={[10]}
             hideFooterSelectedRowCount={true}
             disableColumnMenu={true}
@@ -243,9 +216,7 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
             }
             loading={searchLoading}
           />
-        </Grid>
-      </Grid>
-    </ConditionalComponent>
+      </>
   );
 };
 

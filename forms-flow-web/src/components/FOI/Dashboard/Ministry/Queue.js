@@ -1,24 +1,22 @@
-import React, { useEffect, useMemo } from "react"
-import { DataGrid } from "@mui/x-data-grid";
+import React, { useCallback, useEffect, useMemo } from "react";
+import { ServerQueueGrid } from "../QueueGridSurface";
+import { requestRowId, ministryRequestUrl, useRequestQueueNavigation, useRequestQueuePaging } from "../useRequestQueueControls";
 import "../dashboard.scss";
 import useStyles from "../CustomStyle";
 import { useDispatch, useSelector } from "react-redux";
-import { push } from "connected-react-router";
 import { fetchFOIMinistryRequestListByPage } from "../../../../apiManager/services/FOI/foiRequestServices";
-import { saveRequestQueuePageSize } from "../../../../apiManager/services/FOI/foiUserPreferenceServices";
 import Loading from "../../../../containers/Loading";
-import { debounce, ClickableChip, cellTooltipRender, displayQueueFlagIcons } from "../utils";
+import { ClickableChip } from "../utils";
 import Grid from "@mui/material/Grid";
 import Stack from "@mui/material/Stack";
-import SearchIcon from "@material-ui/icons/Search";
-import InputAdornment from "@mui/material/InputAdornment";
-import InputBase from "@mui/material/InputBase";
-import IconButton from "@mui/material/IconButton";
 import Paper from "@mui/material/Paper";
-import { formatDate } from "../../../../helper/FOI/helper";
-import { StateEnum } from "../../../../constants/FOI/statusEnum";
-import { setQueueFilter, setQueueParams } from "../../../../actions/FOI/foiRequestActions";
-import { CustomFooter } from "../CustomFooter"
+import clsx from "clsx";
+import QueueSearchInput from "../QueueSearchInput";
+import { useQueueWorkspace } from "../useQueueWorkspace";
+import { queueStripeClass } from "../queueCellPresentation";
+import { ministryQueueColumns, updateMinistrySortModel } from "./queueColumns";
+
+const sortingOrder = ["desc", "asc"];
 
 const Queue = ({ userDetail, tableInfo }) => {
   const dispatch = useDispatch();
@@ -30,7 +28,7 @@ const Queue = ({ userDetail, tableInfo }) => {
 
   const classes = useStyles();
 
-  const filterFields = [
+  const filterFields = useMemo(() => [
     "applicantcategory",
     "requestType",
     "idNumber",
@@ -38,47 +36,47 @@ const Queue = ({ userDetail, tableInfo }) => {
     "currentState",
     "assignedministrypersonLastName",
     "assignedministrypersonFirstName",
-  ];
+  ], []);
 
   const queueParams = useSelector((state) => state.foiRequests.queueParams);
   const rowsState = useSelector((state) => state.foiRequests.queueParams?.rowsState);
-  const sortModel = useSelector((state) => state.foiRequests.queueParams?.sortModel || tableInfo.sort);
+  const legacySortModel = useSelector((state) => state.foiRequests.queueParams?.sortModel || tableInfo.sort);
 
-  let serverSortModel;
   const keyword = useSelector((state) => state.foiRequests.queueParams?.keyword);
   const requestFilter = useSelector((state) => state.foiRequests.queueFilter);
 
-  // update sortModel for records due, ldd & assignedTo
-  const updateSortModel = () => {
-    let smodel = JSON.parse(JSON.stringify(sortModel));
-    if (smodel) {
-      smodel.map((row) => {
-        if (row.field === "CFRDueDateValue") {
-          row.field = "cfrduedate";
-        }
-        if (row.field === "DueDateValue"){
-          row.field = "duedate";
-        }
-      });
+  const columns = ministryQueueColumns;
+  const queueKey = "ministry";
+  const rows = useMemo(() => {
+    return requestQueue?.data || [];
+  }, [requestQueue]);
 
-      //add cfrduedate asc to default sorting
-      if(smodel[0]?.field === "ministrySorting") {
-        smodel.push(
-          { field: "cfrduedate", sort: "asc" },
-        );
-      }
-    }
-
-    return smodel;
-  };
+  const workspace = useQueueWorkspace({
+    rows, rowsLoading: isLoading, columns, queueKey, queueFilter: requestFilter, legacyPageSize: rowsState?.pageSize, userDetail, defaultSortModel: tableInfo.sort, legacySortModel, dispatch
+  });
+  const { columnPreferences, supported, sortModel, workspaceExpanded } = workspace;
+  const filterLabel = {
+    myRequests: "My requests", All: "My team's requests",
+    watchingRequests: "Watching requests", unassignedRequests: "Unassigned requests"
+  }[requestFilter] || "Request queue";
+  const workspaceSummary = `${filterLabel}${workspaceExpanded && keyword ? " · Search active" : ""}`;
+  const rowCount = requestQueue?.meta?.total || 0;
+  const { pageSize, page, pageSizeReady, requestFilterChange, handleSortChange, handlePageChange,
+    handlePageSizeChange, gridSortModel } = useRequestQueuePaging({ workspace, queueParams, rowsState, requestFilter, dispatch });
+  const { renderReviewRequest, handleRowMouseDown, handleRowAuxClick } = useRequestQueueNavigation({ rows, dispatch, getRequestUrl: ministryRequestUrl });
+  const getRowClassName = useCallback((params) => {
+    const unassignedClass = params.row.assignedministryperson == null && "not-assigned";
+    return clsx(unassignedClass, supported && queueStripeClass({ index: params.indexRelativeToCurrentPage, unassignedClass }));
+  }, [supported]);
 
   useEffect(() => {
-    serverSortModel = updateSortModel();
+    if ((supported && columnPreferences.loading) || !pageSizeReady) return;
+    const serverSortModel = updateMinistrySortModel(sortModel);
     // page+1 here, because initial page value is 0 for mui-data-grid
     dispatch(
       fetchFOIMinistryRequestListByPage(
-        rowsState.page + 1,
-        rowsState.pageSize,
+        page + 1,
+        pageSize,
         serverSortModel,
         filterFields,
         keyword,
@@ -86,187 +84,7 @@ const Queue = ({ userDetail, tableInfo }) => {
         userDetail.preferred_username
       )
     );
-  }, [rowsState, sortModel, keyword, requestFilter]);
-
-  function getRecordsDue(params) {
-    let receivedDateString = params.row.cfrduedate;
-    const currentStatus = params.row.currentState;
-    if (currentStatus.toLowerCase() === StateEnum.onhold.name.toLowerCase() || currentStatus.toLowerCase() === StateEnum.onholdother.name.toLowerCase()) {
-      return "N/A";
-    } else if(!receivedDateString) {
-      return "";
-    } else {
-      return formatDate(receivedDateString, "MMM dd yyyy").toUpperCase();
-    }
-  }
-
-  function getLDD(params) {
-    let receivedDateString = params.row.duedate;
-    const currentStatus = params.row.currentState;
-    if (currentStatus.toLowerCase() === StateEnum.onhold.name.toLowerCase() || currentStatus.toLowerCase() === StateEnum.onholdother.name.toLowerCase()) {
-      return "N/A";
-    } else if(!receivedDateString) {
-      return "";
-    } else {
-      return formatDate(receivedDateString, "MMM dd yyyy").toUpperCase();
-    }
-  }
-
-  const columns = React.useRef([
-    {
-      field: "flags",
-      headerName: "FLAGS",
-      headerAlign: "left",
-      renderCell: displayQueueFlagIcons,
-    },
-    {
-      field: "axisRequestId",
-      headerName: "ID NUMBER",
-      width: 170,
-      headerAlign: "left",
-      renderCell: cellTooltipRender
-    },
-    {
-      field: "applicantcategory",
-      headerName: "CATEGORY",
-      flex: 1,
-      headerAlign: "left",
-      valueGetter: (params) => 
-        params.row.requestType =="proactive disclosure" ? params.row.proactivedisclosurecategory : params.row.applicantcategory,
-    },
-    {
-      field: "requestType",
-      headerName: "TYPE",
-      flex: 1,
-      headerAlign: "left",
-    },
-
-    {
-      field: "currentState",
-      headerName: "REQUEST STATE",
-      flex: 1,
-      headerAlign: "left",
-    },
-
-    {
-      field: "ministryAssignedToFormatted",
-      headerName: "ASSIGNED TO",
-      flex: 1,
-      headerAlign: "left",
-    },
-    {
-      field: "CFRDueDateValue",
-      headerName: "RECORDS DUE",
-      flex: 1,
-      headerAlign: "left",
-      valueGetter: getRecordsDue,
-    },
-    {
-      field: "DueDateValue",
-      headerName: "LDD",
-      flex: 1,
-      headerAlign: "left",
-      valueGetter: getLDD,
-    },
-    {
-      field: "cfrduedate",
-      headerName: "",
-      width: 0,
-      hide: true,
-      renderCell: (_params) => <span></span>,
-    }
-  ]);
-
-  const requestFilterChange = (filter) => {
-    if (filter === requestFilter) {
-      return;
-    }
-    dispatch(setQueueParams({...queueParams, rowsState: {...rowsState, page: 0}}));
-    dispatch(setQueueFilter(filter));
-  };
-
-  const setSearch = debounce((e) => {
-    dispatch(setQueueParams({
-      ...queueParams,
-      keyword: e.target.value.trim(),
-      rowsState: {...rowsState, page: 0}
-    }));
-  }, 500);
-
-  const rows = useMemo(() => {
-    return requestQueue?.data || [];
-  }, [JSON.stringify(requestQueue)]);
-
-  const getRowId = (row) => `${row.idNumber}-${row.id}`;
-
-  const getRequestUrl = (row) => {
-    if (!row.ministryrequestid) {
-      return null;
-    }
-
-    return `/foi/ministryreview/${row.id}/ministryrequest/${row.ministryrequestid}`;
-  };
-
-  const openRequestInNewTab = (row) => {
-    const url = getRequestUrl(row);
-
-    if (!url) {
-      return;
-    }
-
-    window.open(
-      url,
-      "_blank",
-      "noopener,noreferrer"
-    );
-  };
-
-  const getRowFromMouseEvent = (event) => {
-    const rowElement = event.target?.closest?.(".MuiDataGrid-row");
-    const rowId = rowElement?.getAttribute("data-id");
-
-    if (!rowId) {
-      return null;
-    }
-
-    return rows.find((row) => String(getRowId(row)) === rowId) || null;
-  };
-
-  const renderReviewRequest = (e, event) => {
-    const url = getRequestUrl(e.row);
-
-    if (!url) {
-      return;
-    }
-
-    if (event?.ctrlKey || event?.metaKey) {
-      openRequestInNewTab(e.row);
-      return;
-    }
-
-    dispatch(push(url));
-  };
-
-  const handleRowMouseDown = (event) => {
-    if (event.button === 1 && getRowFromMouseEvent(event)) {
-      event.preventDefault();
-    }
-  };
-
-  const handleRowAuxClick = (event) => {
-    if (event.button !== 1) {
-      return;
-    }
-
-    const row = getRowFromMouseEvent(event);
-
-    if (!row) {
-      return;
-    }
-
-    event.preventDefault();
-    openRequestInNewTab(row);
-  };
+  }, [dispatch, page, pageSize, pageSizeReady, sortModel, keyword, requestFilter, filterFields, userDetail.preferred_username, supported, columnPreferences.loading]);
 
   if (requestQueue === null) {
     return (
@@ -278,7 +96,7 @@ const Queue = ({ userDetail, tableInfo }) => {
 
   return (
     <>
-      <Grid item container alignItems="center" xs={12}>
+      <Grid item container alignItems="center" xs={12} className="foi-queue-search-controls">
         <Paper
           component={Grid}
           sx={{
@@ -304,25 +122,7 @@ const Queue = ({ userDetail, tableInfo }) => {
               backgroundColor: "rgba(56,89,138,0.1)",
             }}
           >
-            <label className="hideContent" for="filter">Search in Queue</label>
-            <InputBase
-              id="filter"
-              placeholder="Search in Queue ..."
-              defaultValue={keyword}
-              onChange={setSearch}
-              sx={{
-                color: "#38598A",
-              }}
-              startAdornment={
-                <InputAdornment position="start">
-                  <IconButton sx={{ color: "#38598A" }}>
-                    <span className="hideContent">Search in Queue</span>
-                    <SearchIcon />
-                  </IconButton>
-                </InputAdornment>
-              }
-              fullWidth
-            />
+            <QueueSearchInput key={userDetail?.sub ?? userDetail?.preferred_username} userDetail={userDetail} />
           </Grid>
           <Grid
             item
@@ -364,51 +164,14 @@ const Queue = ({ userDetail, tableInfo }) => {
           </Grid>
         </Paper>
       </Grid>
-      <Grid item xs={12} style={{ minHeight: 300 }} className={classes.root} onMouseDown={handleRowMouseDown} onAuxClick={handleRowAuxClick}>
-        <DataGrid
-          autoHeight
-          className="foi-data-grid"
-          getRowId={getRowId}
-          rows={rows}
-          columns={columns.current}
-          rowHeight={30}
-          headerHeight={50}
-          rowCount={requestQueue?.meta?.total || 0}
-          pageSize={rowsState?.pageSize}
-          // rowsPerPageOptions={[10,20,50,100]}
-          hideFooterSelectedRowCount={true}
-          disableColumnMenu={true}
-          pagination
-          paginationMode="server"
-          page={rowsState?.page}
-          onPageChange={(newPage) => dispatch(setQueueParams({...queueParams, rowsState: {...rowsState, page: newPage}}))}
-          onPageSizeChange={(newpageSize) => {
-            dispatch(setQueueParams({
-              ...queueParams,
-              rowsState: {
-                ...rowsState,
-                page: 0,
-                pageSize: newpageSize
-              }
-            }));
-            dispatch(saveRequestQueuePageSize(newpageSize));
-          }}
-          components={{
-            Footer: ()=> <CustomFooter rowCount={requestQueue?.meta?.total || 0} defaultSortModel={tableInfo.sort} footerFor={"queue"}></CustomFooter>
-          }}
-          sortingOrder={["desc", "asc"]}
-          sortModel={[sortModel[0]]}
-          sortingMode={"server"}
-          onSortModelChange={(model) => {
-            if (model.length > 0) {
-              dispatch(setQueueParams({...queueParams, sortModel: model}));
-            }
-          }}
-          getRowClassName={(params) => (params.row.assignedministryperson == null) && "not-assigned"}
-          onRowClick={renderReviewRequest}
-          loading={isLoading}
-        />
-      </Grid>
+      <ServerQueueGrid workspace={workspace} columns={columns} workspaceSummary={workspaceSummary}
+        wrapperClassName={classes.root} rows={rows} getRowId={requestRowId} rowCount={rowCount}
+        pageSize={pageSize} page={page} pageSizeReady={pageSizeReady}
+        handlePageChange={handlePageChange} handlePageSizeChange={handlePageSizeChange}
+        defaultSortModel={tableInfo.sort} sortingOrder={sortingOrder} gridSortModel={gridSortModel}
+        handleSortChange={handleSortChange} getRowClassName={getRowClassName}
+        renderReviewRequest={renderReviewRequest} loading={isLoading}
+        onMouseDown={handleRowMouseDown} onAuxClick={handleRowAuxClick} />
     </>
   );
 };
