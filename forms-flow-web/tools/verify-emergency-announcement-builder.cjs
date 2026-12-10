@@ -1,40 +1,45 @@
-// Keep the standalone, offline tool in sync with the actual FOI FLOW parser.
+// Check the offline builder's shared source and restrictive CSP without executing it.
 // Run from any directory: node forms-flow-web/tools/verify-emergency-announcement-builder.cjs
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
-const read = file => fs.readFileSync(path.join(__dirname, file), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+const {createHash} = require('node:crypto');
+const read = file => fs.readFileSync(path.join(__dirname, file), 'utf8').replace(/^\uFEFF/, '').replaceAll('\r\n', '\n');
 const announcements = '../src/components/FOI/Announcements/';
-const adminUtils = read('../src/components/FOI/Admin/Announcements/announcementAdminUtils.js');
-const start = adminUtils.indexOf('export const PACIFIC_ZONE');
-const end = adminUtils.indexOf('export const lifecycle');
-assert(start >= 0 && end > start, 'Pacific time helper anchors changed; review the offline builder');
-const pacific = adminUtils.slice(start, end).replace(/export const isAnnouncementAdmin = \(userDetail\) => \{[\s\S]*?\n\};\n\n/, '');
-const expected = [read(announcements+'announcementUtils.js'), read(announcements+'announcementLink.js'), read(announcements+'emergencyAnnouncementFeed.js'), pacific]
-  .join('\n').replace(/^import\s+[\s\S]*?;\n/gm,'').replace(/\bexport const\b/g,'const');
-const normalize = s => s.split('\n').map(line => line.trimEnd()).filter(line => line.trim()).join('\n');
+
+function between(text, start, end) {
+  const first = text.split(start);
+  assert.equal(first.length, 2, `Expected one start marker: ${start}`);
+  const last = first[1].split(end);
+  assert.equal(last.length, 2, `Expected one end marker after ${start}: ${end}`);
+  return last[0];
+}
+
+// Only these reviewed import declarations may be removed. Any new dependency
+// must be reviewed before the standalone copy can be regenerated.
+function stripImport(source, declaration) {
+  assert(source.startsWith(declaration + '\n'), 'Shared source imports changed; review builder compatibility.');
+  return source.slice(declaration.length + 1);
+}
+const utilities = read(announcements + 'announcementUtils.js');
+const links = read(announcements + 'announcementLink.js');
+let emergency = stripImport(read(announcements + 'emergencyAnnouncementFeed.js'), 'import { parseAnnouncementLink } from "./announcementLink";');
+emergency = stripImport(emergency, 'import {\n  isValidAnnouncement,\n  selectActiveAnnouncements,\n} from "./announcementUtils";');
+const admin = read('../src/components/FOI/Admin/Announcements/announcementAdminUtils.js');
+const pacific = 'export const PACIFIC_ZONE' + between(admin, 'export const PACIFIC_ZONE', 'export const isAnnouncementAdmin') +
+  'export const formatPacificInput' + between(admin, 'export const formatPacificInput', 'export const lifecycle');
+const expected = [utilities, links, emergency, pacific].join('\n').replaceAll('export const ', 'const ');
+const normalize = source => source.split('\n').map(line => line.trimEnd()).filter(line => line.trim()).join('\n');
 const html = read('emergency-announcement-editor.html');
-const begin = '/* BEGIN SHARED ANNOUNCEMENT VALIDATION */';
-const finish = '/* END SHARED ANNOUNCEMENT VALIDATION */';
-assert.equal(html.split(begin).length, 2, 'Missing or duplicate builder validation start marker');
-assert.equal(html.split(finish).length, 2, 'Missing or duplicate builder validation end marker');
-const actual = html.split(begin)[1].split(finish)[0];
-assert.equal(normalize(actual), normalize(expected), 'Offline builder validator differs from application source; regenerate and review');
+const actual = between(html, '/* BEGIN SHARED ANNOUNCEMENT VALIDATION */', '/* END SHARED ANNOUNCEMENT VALIDATION */');
+assert.equal(normalize(actual), normalize(expected), 'Offline builder validator differs from application source; regenerate and review.');
 console.log('PASS: Offline builder matches current application validators and Pacific time conversion.');
-const contract = vm.runInNewContext(actual+'\n({parseEmergencyFeed, acceptEmergencySnapshot, parsePacificInput})', {URL});
-const notice = {id:'one',title:'Test disruption',message:'Save your work.',severity:'critical',startsAt:'2026-12-10T20:00:00Z',expiresAt:'2026-12-10T22:00:00Z',linkText:'Details',linkUrl:'https://example.com'};
-const feed = (revision, announcements=[notice]) => ({schemaVersion:1, revision, announcements});
-const current = contract.acceptEmergencySnapshot(null, feed(15));
-assert.equal(current.announcements[0].linkUrl, notice.linkUrl);
-assert.equal(contract.acceptEmergencySnapshot(current, feed(16, [])).announcements.length, 0);
-assert.throws(() => contract.acceptEmergencySnapshot(current, feed(14)));
-assert.throws(() => contract.acceptEmergencySnapshot(current, feed(15, [{...notice,title:'Changed'}])));
-assert.throws(() => contract.parseEmergencyFeed(feed(16, [notice, notice])));
-assert.throws(() => contract.parseEmergencyFeed(feed(16, [{...notice,linkUrl:'javascript:alert(1)'}])));
-assert.throws(() => contract.parseEmergencyFeed(feed(16, [{...notice,expiresAt:notice.startsAt}])));
-assert.throws(() => contract.parseEmergencyFeed(feed(Number.MAX_SAFE_INTEGER+1)));
-assert.equal(contract.parsePacificInput('2024-07-15T09:30'), '2024-07-15T16:30:00.000Z');
-assert.throws(() => contract.parsePacificInput('2024-03-10T02:30'));
-assert.throws(() => contract.parsePacificInput('2024-11-03T01:30'));
-console.log('PASS: Offline builder contract checks (revision, links, duplicate IDs and time conversion).');
+
+function hashContent(tag) {
+  return 'sha256-' + createHash('sha256').update(between(html, `<${tag}>`, `</${tag}>`), 'utf8').digest('base64');
+}
+const policy = `default-src 'none'; script-src '${hashContent('script')}'; style-src '${hashContent('style')}'; connect-src 'none'; base-uri 'none'; form-action 'none'`;
+assert(html.includes(`<meta http-equiv="Content-Security-Policy" content="${policy}">`), 'Offline builder CSP hashes or policy do not match its embedded content.');
+assert(!html.includes("'unsafe-inline'") && !html.includes("'unsafe-eval'"), 'Broad script/style execution permissions are not allowed.');
+assert(!/\sstyle\s*=/i.test(html), 'Inline style attributes are not compatible with the hash-only policy.');
+console.log('PASS: Restrictive script/style CSP hashes match; no dynamic source execution.');

@@ -134,7 +134,8 @@ def test_link_and_expired_withdrawal_full_application(client, identity):
     published = _body(client.post(url + "/publish", headers=admin, json={"version": row["version"]}), 200)
     active = _body(client.get(ACTIVE, headers=reader), 200)["announcements"]
     item = next(item for item in active if item["id"] == row["id"])
-    assert item["linkText"] == link["linkText"] and item["linkUrl"] == link["linkUrl"]
+    assert item["linkText"] == link["linkText"]
+    assert item["linkUrl"] == link["linkUrl"]
     edited = _body(client.put(url, headers=admin, json={**payload, "version": published["version"]}), 200)
     assert "linkUrl" not in edited
     with patch.object(AnnouncementService, "_now", return_value=datetime.now(timezone.utc) + timedelta(hours=1)):
@@ -155,10 +156,12 @@ def test_announcement_direct_publication_and_filtered_listing(client, identity):
     payload = _payload()
     row = _body(client.post(ADMIN, headers=admin, json={**payload, "publication": {"mode": "immediate", "durationMinutes": 60}}), 201)
     try:
-        assert row["status"] == "published" and row["version"] == 2
+        assert row["status"] == "published"
+        assert row["version"] == 2
         assert datetime.fromisoformat(row["expiresAt"]) - datetime.fromisoformat(row["startsAt"]) == timedelta(hours=1)
         page = _body(client.get(ADMIN, headers=admin, query_string={"status": "active", "search": payload["title"], "sort": "title"}), 200)
-        assert page["total"] == 1 and page["announcements"][0]["id"] == row["id"]
+        assert page["total"] == 1
+        assert page["announcements"][0]["id"] == row["id"]
         assert any(item["id"] == row["id"] for item in _body(client.get(ACTIVE, headers=reader), 200)["announcements"])
     finally:
         _body(client.post(f'{ADMIN}/{row["id"]}/withdraw', headers=admin, json={"version": row["version"]}), 200)

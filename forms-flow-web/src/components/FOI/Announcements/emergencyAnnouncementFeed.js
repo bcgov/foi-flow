@@ -8,8 +8,7 @@ export const MAX_STALE_MS = 5 * 60 * 1000;
 
 export const parseEmergencyFeed = (payload) => {
   if (
-    !payload ||
-    payload.schemaVersion !== 1 ||
+    payload?.schemaVersion !== 1 ||
     !Number.isSafeInteger(payload.revision) ||
     payload.revision < 0 ||
     !Array.isArray(payload.announcements) ||

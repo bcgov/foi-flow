@@ -96,7 +96,9 @@ export default function useEmergencyAnnouncements({
         confirmedAt = now;
         schedule = payload.announcements.map(({ startsAt, expiresAt }) => ({ startsAt, expiresAt }));
         failures = 0;
-      } catch (error) {
+      } catch (_) {
+        // A failed/invalid response must not refresh the last valid snapshot.
+        // Backoff and the stale deadline handle the outage without logging feed content.
         if (!stopped) failures += 1;
       } finally {
         window.clearTimeout(deadlineTimer);

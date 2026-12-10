@@ -213,8 +213,8 @@ test("does not render an unsafe link even if the caller bypasses validation", ()
 });
 
 test("link contract accepts HTTPS DNS names and rejects unsafe or ambiguous addresses", () => {
-  for (const url of ["https://www.example.com/status?x=1#details", "HTTPS://portal.example.test:443/a%20b", "https://a.gov.bc.ca"]) expect(isSafeAnnouncementUrl(url)).toBe(true);
-  for (const url of ["http://example.com", "//example.com", "javascript:alert(1)", "data:text/html,hi", "https://user@example.com", "https://example.com\\@other.test", "https://example.com:65536", "https://127.0.0.1", "https://example..com", "https://example.com/a b", "https://example.com/%zz", "https://example.com\n", "https://-bad.example.com"]) expect(isSafeAnnouncementUrl(url)).toBe(false);
+  for (const url of ["https://www.example.com/status?x=1#details", "HTTPS://portal.example.test:443/a%20b", "https://a.gov.bc.ca", "https://example.com:1", "https://example.com:65535"]) expect(isSafeAnnouncementUrl(url)).toBe(true);
+  for (const url of ["http://example.com", "//example.com", "javascript:alert(1)", "data:text/html,hi", "https://user@example.com", "https://example.com\\@other.test", "https://example.com:65536", "https://example.com:0", "https://example.com:１２３", "https://example.com:", "https://127.0.0.1", "https://example..com", "https://example.com/a b", "https://example.com/%zz", "https://example.com\n", "https://-bad.example.com"]) expect(isSafeAnnouncementUrl(url)).toBe(false);
   expect(parseAnnouncementLink({})).toEqual({});
   expect(parseAnnouncementLink({linkText: null, linkUrl: null})).toEqual({});
   expect(() => parseAnnouncementLink({linkText: "Details"})).toThrow();

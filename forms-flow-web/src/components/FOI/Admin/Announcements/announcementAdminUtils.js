@@ -71,6 +71,11 @@ export const createDuplicateEditor = (row, now = Date.now()) => ({
   linkText: row.linkText || "", linkUrl: row.linkUrl || "",
 });
 
+const resolveTimestamp = (form, original, key) => {
+  if (original && form[key] === formatPacificInput(original[key])) return original[key];
+  return parsePacificInput(form[key]);
+};
+
 export const buildPayload = (form, original) => {
   const title = form.title.trim();
   const message = form.message.trim();
@@ -80,10 +85,8 @@ export const buildPayload = (form, original) => {
   if (!["info", "warning", "critical", "success"].includes(form.severity)) {
     throw new Error("Choose a valid severity.");
   }
-  const timestamp = (key) => original && form[key] === formatPacificInput(original[key])
-    ? original[key] : parsePacificInput(form[key]);
-  const startsAt = timestamp("startsAt");
-  const expiresAt = timestamp("expiresAt");
+  const startsAt = resolveTimestamp(form, original, "startsAt");
+  const expiresAt = resolveTimestamp(form, original, "expiresAt");
   if (Date.parse(expiresAt) <= Date.parse(startsAt)) {
     throw new Error("Expiration must be after the publication start.");
   }
@@ -101,7 +104,8 @@ export const createPublicationSettings = (row, now = Date.now()) => {
   if (!row) return {mode: "immediate", duration: "60"};
   if (row.status === "published" || Date.parse(row.startsAt) > now) return {mode: "scheduled", duration: "custom"};
   const minutes = Math.round((Date.parse(row.expiresAt) - Date.parse(row.startsAt)) / 60000);
-  return {mode: "immediate", duration: PUBLICATION_DURATIONS.includes(minutes) ? String(minutes) : Date.parse(row.expiresAt) > now ? "custom" : "60"};
+  if (PUBLICATION_DURATIONS.includes(minutes)) return {mode: "immediate", duration: String(minutes)};
+  return {mode: "immediate", duration: Date.parse(row.expiresAt) > now ? "custom" : "60"};
 };
 
 export const preparePublication = (form, original, settings, now = Date.now(), publishing = false) => {
@@ -110,10 +114,8 @@ export const preparePublication = (form, original, settings, now = Date.now(), p
   const duration = settings.duration;
   if (!["immediate", "scheduled"].includes(mode) ||
       (duration !== "custom" && !PUBLICATION_DURATIONS.includes(Number(duration)))) throw new Error("Choose publication timing.");
-  const start = mode === "immediate" ? new Date(now).toISOString() :
-    (original && form.startsAt === formatPacificInput(original.startsAt) ? original.startsAt : parsePacificInput(form.startsAt));
-  const end = duration === "custom" ?
-    (original && form.expiresAt === formatPacificInput(original.expiresAt) ? original.expiresAt : parsePacificInput(form.expiresAt)) :
+  const start = mode === "immediate" ? new Date(now).toISOString() : resolveTimestamp(form, original, "startsAt");
+  const end = duration === "custom" ? resolveTimestamp(form, original, "expiresAt") :
     new Date(Date.parse(start) + Number(duration) * 60000).toISOString();
   // Validate content with the same existing field validation while preserving exact instants.
   const payload = buildPayload({...form, startsAt: formatPacificInput(start), expiresAt: formatPacificInput(end)}, {startsAt: start, expiresAt: end});

@@ -18,7 +18,7 @@ def is_safe_announcement_url(value):
     authority = re.fullmatch(r"https://([^/?#]+)(?:[/?#].*)?", value, re.IGNORECASE)
     if not authority:
         return False
-    match = re.fullmatch(r"([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?", authority.group(1))
+    match = re.fullmatch(r"([A-Za-z0-9.-]+)(?::(\d{1,5}))?", authority.group(1), flags=re.ASCII)
     if not match:
         return False
     host, port = match.groups()

@@ -7,16 +7,19 @@ export const isSafeAnnouncementUrl = (value) => {
       /[^\x21-\x7e]/.test(value) || /[\\<>"`]/.test(value) || /%(?![0-9a-f]{2})/i.test(value)) return false;
   const authority = /^https:\/\/([^/?#]+)(?:[/?#].*)?$/i.exec(value);
   if (!authority) return false;
-  const match = /^([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?$/.exec(authority[1]);
+  const match = /^([A-Za-z0-9.-]+)(?::(\d{1,5}))?$/.exec(authority[1]);
   if (!match) return false;
   const [, host, port] = match;
   const labels = host.split(".");
   if (host.length > 253 || labels.length < 2 || !labels.every(label => DNS_LABEL.test(label)) ||
-      !/^[A-Za-z]/.test(labels[labels.length - 1]) || (port !== undefined && (+port < 1 || +port > 65535))) return false;
+      !/^[A-Za-z]/.test(labels.at(-1)) || (port && (+port < 1 || +port > 65535))) return false;
   try {
     const url = new URL(value);
     return url.protocol === "https:" && !url.username && !url.password && url.hostname === host.toLowerCase();
-  } catch (_) { return false; }
+  } catch (_) {
+    // URL parsing can reject a malformed address. Fail closed without exposing its contents.
+    return false;
+  }
 };
 
 // Absent/null fields are backward compatible. Present fields must form a valid pair.

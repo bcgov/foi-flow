@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-vtsDShszOSEaYY+nWDBMmBmIWK6sdON9dCzUkLqXzdk='; style-src 'sha256-HKNJjQ4A2mgW7FkzmUf82mXjKUvSTSbBU5/zyI2y+I8='; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>FOI FLOW | Emergency announcement builder</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f2f3f5;color:#313132;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}header{background:#003366;color:white;border-bottom:3px solid #fcba19;padding:18px 24px}header strong{font-size:18px}main{max-width:1000px;margin:24px auto;padding:0 16px 40px}h1{font-size:28px;line-height:1.25;margin:0 0 10px}h2{font-size:20px;margin:0 0 12px}h3{font-size:17px;margin:0 0 6px}p{margin:6px 0 12px}section{background:#fff;border:1px solid #cbd0d5;padding:20px;margin:16px 0}label,legend{font-weight:600}label{display:block;margin:12px 0 5px}input:not([type=radio]),textarea{display:block;width:100%;border:1px solid #73777c;border-radius:3px;background:#fff;color:inherit;padding:9px;font:inherit}textarea{resize:vertical;min-height:90px}textarea.json{font:13px/1.5 ui-monospace,Consolas,monospace;min-height:160px}button{font:inherit;font-weight:500;padding:8px 12px;border:1px solid #38598a;border-radius:4px;color:#38598a;background:white;cursor:pointer;min-height:40px}button.primary{background:#38598a;color:white;font-weight:600}button:disabled{opacity:.5;cursor:not-allowed}button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #38598a;outline-offset:2px}.actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px}.muted,small{font-size:14px;color:#505050}.callout{background:#e8f1fa;border-left:4px solid #38598a;padding:12px 16px;margin:16px 0}.warning{background:#fff5d1;border-left-color:#785600}.error{color:#a12622;font-weight:600;white-space:pre-wrap}.success{color:#2e6b37}.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}fieldset{border:0;padding:0;margin:14px 0;min-width:0}fieldset label{display:inline-flex;align-items:center;gap:6px;font-weight:500;margin:6px 12px 6px 0}.notice{border:1px solid #ddd;margin:10px 0;padding:12px;overflow-wrap:anywhere}.banner{padding:12px;border-left:4px solid;overflow-wrap:anywhere}.banner p{white-space:pre-wrap;margin:5px 0}.info{background:#e8f1fa;border-color:#38598a}.warning-severity{background:#fff5d1;border-color:#785600}.critical{background:#fbeaea;border-color:#a12622}.restored{background:#e9f4e9;border-color:#2e6b37}.preview-link{color:#244b76;text-decoration:underline}.status{font-weight:600}.revision{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px;background:#f1f4f7;margin:12px 0}.code{font-family:ui-monospace,Consolas,monospace;overflow-wrap:anywhere}details{margin-top:10px}summary{cursor:pointer;font-weight:600}[hidden]{display:none!important}@media(max-width:640px){.split{grid-template-columns:1fr}section{padding:14px}header{padding:14px}main{margin:14px auto}h1{font-size:24px}}
+.file-label{margin:0;font-weight:500}input.file-input{width:auto;max-width:100%;padding:4px}.preview-heading{margin-top:16px}pre.code{white-space:pre-wrap}output{display:block;margin:6px 0 12px}.actions output{margin:0}
 </style>
 </head>
 <body>
@@ -21,8 +22,8 @@
 <input id="environment" placeholder="e.g. d7abee-dev / Silver" maxlength="100" autocomplete="off">
 <label for="current">Current announcements.json</label>
 <textarea id="current" class="json" rows="7" spellcheck="false" placeholder='Paste the current JSON snapshot here.'></textarea>
-<div class="actions"><button id="load" class="primary">Load current feed</button><label for="file" style="margin:0;font-weight:500">Or import JSON file:</label><input id="file" type="file" accept=".json,application/json" style="width:auto;max-width:100%;padding:4px"></div>
-<p id="import-status" role="status" class="muted">No current snapshot loaded.</p><p id="import-error" class="error" role="alert" hidden></p>
+<div class="actions"><button id="load" class="primary">Load current feed</button><label for="file" class="file-label">Or import JSON file:</label><input id="file" type="file" accept=".json,application/json" class="file-input"></div>
+<output id="import-status" class="muted">No current snapshot loaded.</output><p id="import-error" class="error" role="alert" hidden></p>
 </section>
 <section id="manage" aria-labelledby="manage-heading" hidden>
 <h2 id="manage-heading">2. Prepare the next snapshot</h2>
@@ -31,7 +32,7 @@
 <div class="actions"><button id="add" class="primary">Add announcement</button><button id="clear">Clear all announcements</button><button id="reset">Discard proposed changes</button></div>
 <div id="notices" aria-label="Notices in proposed snapshot"></div>
 <form id="editor" hidden>
-<h3 id="editor-heading" tabindex="-1"></h3>
+<h3 id="editor-heading" tabindex="-1">Announcement editor</h3>
 <label for="notice-id">Announcement ID</label><input id="notice-id" required maxlength="100" autocomplete="off"><small>Unique identifier, e.g. incident-20261210-01. Keep the same ID when updating an existing incident.</small>
 <label for="title">Title</label><input id="title" maxlength="120" required>
 <label for="message">Message</label><textarea id="message" maxlength="1000" rows="4" required></textarea><small>State the impact, what users should do, and when to expect the next update.</small>
@@ -41,30 +42,30 @@
 <small>Dates are converted from America/Vancouver to explicit UTC. The start time is fixed when selected, not when applied to OpenShift. Check the window before publishing.</small>
 <div class="split"><div><label for="link-text">Link display text (optional)</label><input id="link-text" maxlength="120" placeholder="View service details"></div><div><label for="link-url">Link URL (optional)</label><input id="link-url" maxlength="2048" placeholder="https://..."></div></div><small>Supply both fields or leave both blank. HTTPS URLs only. Use approved destinations.</small>
 <p id="editor-error" class="error" role="alert" hidden></p>
-<h3 style="margin-top:16px">Banner preview</h3><div id="preview"></div>
+<h3 class="preview-heading">Banner preview</h3><div id="preview"></div>
 <div class="actions"><button class="primary" type="submit">Apply to proposed snapshot</button><button id="cancel" type="button">Cancel edit</button></div>
 </form>
 <p id="manage-error" class="error" role="alert" hidden></p>
 </section>
 <section id="export" aria-labelledby="export-heading" hidden>
 <h2 id="export-heading">3. Validate and export</h2>
-<p id="summary" class="status" role="status"></p><p id="export-error" class="error" role="alert" hidden></p>
+<output id="summary" class="status"></output><p id="export-error" class="error" role="alert" hidden></p>
 <label for="output">Proposed announcements.json</label><textarea id="output" class="json" rows="10" readonly spellcheck="false"></textarea>
-<div class="actions"><button id="copy" class="primary" disabled>Copy JSON</button><button id="download" disabled>Download JSON</button><span id="copy-status" role="status" class="muted"></span></div>
+<div class="actions"><button id="copy" class="primary" disabled>Copy JSON</button><button id="download" disabled>Download JSON</button><output id="copy-status" class="muted"></output></div>
 <div class="callout warning"><strong>Exporting does not publish.</strong> Re-read the live ConfigMap and confirm its revision and content still match the imported snapshot. Use the approved concurrency-safe OpenShift publishing procedure (resourceVersion check), not a blind overwrite. Verify the deployed endpoint and all replicas afterward.</div>
-<details><summary>How to retrieve the current feed</summary><p>Use the approved OpenShift console to view the named ConfigMap and copy the value of <code>announcements.json</code>, or use a read-only CLI command with your approved context:</p><pre class="code" style="white-space:pre-wrap">oc --context &lt;approved-context&gt; -n &lt;namespace&gt; get configmap forms-flow-web-announcements -o json | jq -r '.data["announcements.json"]'</pre><p>To publish, follow the team's approved runbook. A withdrawn feed is a higher revision with an empty <code>announcements</code> array, not a deleted ConfigMap.</p></details>
+<details><summary>How to retrieve the current feed</summary><p>Use the approved OpenShift console to view the named ConfigMap and copy the value of <code>announcements.json</code>, or use a read-only CLI command with your approved context:</p><pre class="code">oc --context &lt;approved-context&gt; -n &lt;namespace&gt; get configmap forms-flow-web-announcements -o json | jq -r '.data["announcements.json"]'</pre><p>To publish, follow the team's approved runbook. A withdrawn feed is a higher revision with an empty <code>announcements</code> array, not a deleted ConfigMap.</p></details>
 </section>
 <p class="muted">Schema version 1 · No network requests, saved browser data, third-party dependencies or credentials. Keep this file available independently of FOI FLOW. Use the latest reviewed version of the builder.</p>
 </main>
 <script>
 'use strict';
 /* BEGIN SHARED ANNOUNCEMENT VALIDATION */
-const SEVERITIES = [
+const SEVERITIES = new Set([
   "info",
   "warning",
   "critical",
   "success",
-];
+]);
 
 const SEVERITY_PRIORITY = {
   critical: 4,
@@ -98,7 +99,7 @@ const isValidAnnouncement = (announcement) => {
     !title.trim() ||
     typeof message !== "string" ||
     !message.trim() ||
-    !SEVERITIES.includes(severity) ||
+    !SEVERITIES.has(severity) ||
     !hasTimezone(startsAt) ||
     !hasTimezone(expiresAt)
   ) {
@@ -177,16 +178,19 @@ const isSafeAnnouncementUrl = (value) => {
       /[^\x21-\x7e]/.test(value) || /[\\<>"`]/.test(value) || /%(?![0-9a-f]{2})/i.test(value)) return false;
   const authority = /^https:\/\/([^/?#]+)(?:[/?#].*)?$/i.exec(value);
   if (!authority) return false;
-  const match = /^([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?$/.exec(authority[1]);
+  const match = /^([A-Za-z0-9.-]+)(?::(\d{1,5}))?$/.exec(authority[1]);
   if (!match) return false;
   const [, host, port] = match;
   const labels = host.split(".");
   if (host.length > 253 || labels.length < 2 || !labels.every(label => DNS_LABEL.test(label)) ||
-      !/^[A-Za-z]/.test(labels[labels.length - 1]) || (port !== undefined && (+port < 1 || +port > 65535))) return false;
+      !/^[A-Za-z]/.test(labels.at(-1)) || (port && (+port < 1 || +port > 65535))) return false;
   try {
     const url = new URL(value);
     return url.protocol === "https:" && !url.username && !url.password && url.hostname === host.toLowerCase();
-  } catch (_) { return false; }
+  } catch (_) {
+    // URL parsing can reject a malformed address. Fail closed without exposing its contents.
+    return false;
+  }
 };
 
 // Absent/null fields are backward compatible. Present fields must form a valid pair.
@@ -211,8 +215,7 @@ const MAX_STALE_MS = 5 * 60 * 1000;
 
 const parseEmergencyFeed = (payload) => {
   if (
-    !payload ||
-    payload.schemaVersion !== 1 ||
+    payload?.schemaVersion !== 1 ||
     !Number.isSafeInteger(payload.revision) ||
     payload.revision < 0 ||
     !Array.isArray(payload.announcements) ||
@@ -347,112 +350,334 @@ const displayPacific = (value) => {
   return `${formatPacificInput(value).replace("T", " ")} PT`;
 };
 
-
 /* END SHARED ANNOUNCEMENT VALIDATION */
 /* Standalone UI: never writes to OpenShift or stores incident data. */
 const $ = id => document.getElementById(id);
-const labels = {info:'Information',warning:'Service advisory',critical:'Service disruption',success:'Service update'};
-const classes = {info:'info',warning:'warning-severity',critical:'critical',success:'restored'};
-const clone = value => JSON.parse(JSON.stringify(value));
-let base = null, proposed = [], editing = null, editorOpen = false, loadedInput = '', exported = '';
-const say = (id, text) => { const e=$(id);e.textContent=text;e.hidden=!text; };
-const element = (tag, text, className) => { const e=document.createElement(tag); if(text!==undefined)e.textContent=text;if(className)e.className=className;return e; };
-const action = (text, fn) => {const b=element('button',text);b.type='button';b.addEventListener('click',fn);return b;};
-const changed = () => base && JSON.stringify(base.announcements)!==JSON.stringify(proposed);
+const labels = {info: 'Information', warning: 'Service advisory', critical: 'Service disruption', success: 'Service update'};
+const classes = {info: 'info', warning: 'warning-severity', critical: 'critical', success: 'restored'};
+let base = null;
+let proposed = [];
+let editing = null;
+let editorOpen = false;
+let loadedInput = '';
+let exported = '';
+
+function say(id, text) {
+  const target = $(id);
+  target.textContent = text;
+  target.hidden = !text;
+}
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) {
+    node.textContent = text;
+  }
+  if (className) {
+    node.className = className;
+  }
+  return node;
+}
+function action(text, fn) {
+  const button = element('button', text);
+  button.type = 'button';
+  button.addEventListener('click', fn);
+  return button;
+}
+const changed = () => base && JSON.stringify(base.announcements) !== JSON.stringify(proposed);
 const inputMatches = () => $('current').value === loadedInput;
-const rejectUnknown = (obj, keys, name) => {if(!obj||typeof obj!=='object'||Array.isArray(obj))throw new Error(`${name} must be an object.`);const extra=Object.keys(obj).filter(k=>!keys.includes(k));if(extra.length)throw new Error(`${name} has unsupported fields: ${extra.join(', ')}. Use a compatible builder rather than dropping them.`);};
+function rejectUnknown(obj, keys, name) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    throw new Error(`${name} must be an object.`);
+  }
+  const extra = Object.keys(obj).filter(k => !keys.includes(k));
+  if (extra.length) {
+    throw new Error(`${name} has unsupported fields: ${extra.join(', ')}. Use a compatible builder rather than dropping them.`);
+  }
+}
 function readFeed(text) {
- const raw=JSON.parse(text);
- rejectUnknown(raw,['schemaVersion','revision','announcements'],'Feed');
- if(!Array.isArray(raw.announcements))throw new Error('Announcements must be an array.');
- raw.announcements.forEach((n,i)=>rejectUnknown(n,['id','severity','title','message','startsAt','expiresAt','linkText','linkUrl'],`Notice ${i+1}`));
- return parseEmergencyFeed(raw);
+  const raw = JSON.parse(text);
+  rejectUnknown(raw, ['schemaVersion', 'revision', 'announcements'], 'Feed');
+  if (!Array.isArray(raw.announcements)) {
+    throw new Error('Announcements must be an array.');
+  }
+  raw.announcements.forEach((n, i) => rejectUnknown(n, ['id', 'severity', 'title', 'message', 'startsAt', 'expiresAt', 'linkText', 'linkUrl'], `Notice ${i + 1}`));
+  return parseEmergencyFeed(raw);
 }
 function loadCurrent() {
- try {
-  const text=$('current').value; const value=readFeed(text);
-  if(value.revision>=Number.MAX_SAFE_INTEGER)throw new Error('Revision cannot be incremented safely. Escalate to DevOps.');
-  if(base&&(changed()||editorOpen)&&!window.confirm('Discard the proposed changes and load this snapshot?'))return;
-  base=value;proposed=clone(value.announcements);loadedInput=text;closeEditor();
-  $('manage').hidden=false;$('export').hidden=false;
-  $('base-revision').textContent=base.revision;$('next-revision').textContent=base.revision+1;
-  say('import-error','');say('import-status',`Loaded revision ${base.revision} with ${proposed.length} notice(s).`);say('manage-error','');
+  try {
+    const text = $('current').value;
+    const value = readFeed(text);
+    if (value.revision >= Number.MAX_SAFE_INTEGER) {
+      throw new Error('Revision cannot be incremented safely. Escalate to DevOps.');
+    }
+    if (base && (changed() || editorOpen) && !window.confirm('Discard the proposed changes and load this snapshot?')) {
+      render();
+      return;
+    }
+    base = value;
+    proposed = structuredClone(value.announcements);
+    loadedInput = text;
+    closeEditor();
+    $('manage').hidden = false;
+    $('export').hidden = false;
+    $('base-revision').textContent = base.revision;
+    $('next-revision').textContent = base.revision + 1;
+    say('import-error', '');
+    say('import-status', `Loaded revision ${base.revision} with ${proposed.length} notice(s).`);
+    say('manage-error', '');
+    render();
+  } catch (error) {
+    say('import-error', `Cannot load feed: ${error.message}`);
+    if (base) render();
+    else refreshExport();
+  }
+}
+function banner(notice) {
+  const preview = element('div', undefined, `banner ${classes[notice.severity] || 'info'}`);
+  preview.append(element('strong', `${labels[notice.severity] || 'Information'}: ${notice.title || 'Announcement title'}`), element('p', notice.message || 'Announcement message'));
+  const link = getAnnouncementLink(notice);
+  if (link.linkUrl) {
+    preview.append(element('div', link.linkText + ' ↗', 'preview-link'), element('small', link.linkUrl));
+  }
+  return preview;
+}
+function noticeStatus(notice, now) {
+  if (now >= Date.parse(notice.expiresAt)) return 'Expired';
+  return now < Date.parse(notice.startsAt) ? 'Scheduled' : 'Active';
+}
+function renderNotice(notice, index) {
+  const row = element('article', undefined, 'notice');
+  row.append(element('div', `${notice.id} · ${noticeStatus(notice, Date.now())} · ${displayPacific(notice.startsAt)} to ${displayPacific(notice.expiresAt)}`, 'muted'), banner(notice));
+  const buttons = element('div', undefined, 'actions');
+  const edit = action('Edit', () => openEditor(index));
+  const remove = action('Remove', () => {
+    if (window.confirm(`Remove "${notice.title}" from the proposed snapshot?`)) {
+      proposed.splice(index, 1);
+      render();
+    }
+  });
+  edit.setAttribute('aria-label', `Edit ${notice.title}`);
+  remove.setAttribute('aria-label', `Remove ${notice.title}`);
+  edit.disabled = remove.disabled = editorOpen || !inputMatches();
+  buttons.append(edit, remove);
+  row.append(buttons);
+  return row;
+}
+function render() {
+  const list = $('notices');
+  list.replaceChildren();
+  if (!proposed.length) {
+    list.append(element('p', 'No notices in proposed snapshot.', 'muted'));
+  }
+  proposed.forEach((notice, index) => list.append(renderNotice(notice, index)));
+  $('add').disabled = editorOpen || proposed.length >= 10 || !inputMatches();
+  $('clear').disabled = editorOpen || !proposed.length || !inputMatches();
+  $('reset').disabled = !changed() || editorOpen || !inputMatches();
+  refreshExport();
+}
+function exportProblem() {
+  if (!inputMatches()) return 'Current JSON input changed. Load it again before exporting.';
+  if (editorOpen) return 'Apply or cancel the open announcement edit first.';
+  if (!changed()) return 'No changes yet. Add, edit or remove a notice to prepare an update.';
+  if (!$('environment').value.trim()) return 'Enter the target environment label before exporting.';
+  return '';
+}
+function exportSummary(next) {
+  const count = selectActiveAnnouncements({emergency: next.announcements}).length;
+  const expired = next.announcements.filter(notice => Date.parse(notice.expiresAt) <= Date.now()).length;
+  const expiryText = expired ? `, ${expired} already expired` : '';
+  const clearText = next.announcements.length === 0 ? ' This clears all emergency notices.' : '';
+  return `Valid proposal for ${$('environment').value.trim()} (label only): revision ${next.revision}, ${next.announcements.length} total, ${count} active now${expiryText}.${clearText}`;
+}
+function refreshExport() {
+  exported = '';
+  $('output').value = '';
+  $('copy').disabled = $('download').disabled = true;
+  say('copy-status', '');
+  say('export-error', '');
+  if (!base) return;
+  const problem = exportProblem();
+  if (problem) {
+    say('summary', problem);
+    return;
+  }
+  try {
+    const next = readFeed(JSON.stringify({schemaVersion: 1, revision: base.revision + 1, announcements: proposed}));
+    acceptEmergencySnapshot(base, next);
+    exported = JSON.stringify(next, null, 2) + '\n';
+    $('output').value = exported;
+    $('copy').disabled = $('download').disabled = false;
+    say('summary', exportSummary(next));
+  } catch (error) {
+    say('summary', 'Cannot export invalid snapshot.');
+    say('export-error', error.message);
+  }
+}
+function setWindow(minutes) {
+  const now = Math.floor(Date.now() / 60000) * 60000;
+  $('start').value = formatPacificInput(now);
+  $('end').value = formatPacificInput(now + minutes * 60000);
+}
+function openEditor(index) {
+  if (editorOpen || !inputMatches()) return;
+  editing = index;
+  editorOpen = true;
+  const notice = index === null ? null : proposed[index];
+  $('editor').hidden = false;
+  $('editor-heading').textContent = notice ? 'Edit emergency announcement' : 'New emergency announcement';
+  $('notice-id').value = notice?.id || `incident-${Date.now()}`;
+  $('title').value = notice?.title || '';
+  $('message').value = notice?.message || '';
+  document.querySelectorAll('input[name=severity]').forEach(input => {
+    input.checked = input.value === (notice?.severity || 'warning');
+  });
+  $('link-text').value = notice?.linkText || '';
+  $('link-url').value = notice?.linkUrl || '';
+  if (notice) {
+    $('start').value = formatPacificInput(notice.startsAt);
+    $('end').value = formatPacificInput(notice.expiresAt);
+  } else {
+    setWindow(60);
+  }
+  say('editor-error', '');
+  renderPreview();
   render();
- } catch(e){say('import-error',`Cannot load feed: ${e.message}`);refreshExport();}
+  $('editor-heading').focus();
 }
-function banner(n) {
- const b=element('div',undefined,`banner ${classes[n.severity]||'info'}`);
- b.append(element('strong',`${labels[n.severity]||'Information'}: ${n.title||'Announcement title'}`),element('p',n.message||'Announcement message'));
- const l=getAnnouncementLink(n);if(l.linkUrl)b.append(element('div',l.linkText+' ↗','preview-link'),element('small',l.linkUrl));
- return b;
+function closeEditor() {
+  editing = null;
+  editorOpen = false;
+  $('editor').hidden = true;
+  say('editor-error', '');
 }
-function render(){
- const list=$('notices');list.replaceChildren();
- if(!proposed.length)list.append(element('p','No notices in proposed snapshot.','muted'));
- proposed.forEach((n,i)=>{
-  const row=element('article',undefined,'notice');const now=Date.now();const status=now>=Date.parse(n.expiresAt)?'Expired':now<Date.parse(n.startsAt)?'Scheduled':'Active';
-  row.append(element('div',`${n.id} · ${status} · ${displayPacific(n.startsAt)} to ${displayPacific(n.expiresAt)}`,'muted'),banner(n));
-  const buttons=element('div',undefined,'actions');const edit=action('Edit',()=>openEditor(i));const remove=action('Remove',()=>{if(window.confirm(`Remove "${n.title}" from the proposed snapshot?`)){proposed.splice(i,1);render();}});edit.setAttribute('aria-label',`Edit ${n.title}`);remove.setAttribute('aria-label',`Remove ${n.title}`);edit.disabled=remove.disabled=editorOpen||!inputMatches();buttons.append(edit,remove);row.append(buttons);list.append(row);
- });
- $('add').disabled=editorOpen||proposed.length>=10||!inputMatches();$('clear').disabled=editorOpen||!proposed.length||!inputMatches();$('reset').disabled=!changed()||editorOpen||!inputMatches();
- refreshExport();
+function editorTimestamp(inputId, originalValue) {
+  const value = $(inputId).value;
+  if (originalValue && value === formatPacificInput(originalValue)) return originalValue;
+  return parsePacificInput(value);
 }
-function refreshExport(){
- exported='';$('output').value='';$('copy').disabled=$('download').disabled=true;say('copy-status','');say('export-error','');
- if(!base)return;
- if(!inputMatches()){say('summary','Current JSON input changed. Load it again before exporting.');return;}
- if(editorOpen){say('summary','Apply or cancel the open announcement edit first.');return;}
- if(!changed()){say('summary','No changes yet. Add, edit or remove a notice to prepare an update.');return;}
- if(!$('environment').value.trim()){say('summary','Enter the target environment label before exporting.');return;}
- try{
-  const next=readFeed(JSON.stringify({schemaVersion:1,revision:base.revision+1,announcements:proposed}));
-  acceptEmergencySnapshot(base,next);
-  exported=JSON.stringify(next,null,2)+'\n';$('output').value=exported;$('copy').disabled=$('download').disabled=false;
-  const count=selectActiveAnnouncements({emergency:next.announcements}).length;
-  const expired=next.announcements.filter(n=>Date.parse(n.expiresAt)<=Date.now()).length;
-  say('summary',`Valid proposal for ${$('environment').value.trim()} (label only): revision ${next.revision}, ${next.announcements.length} total, ${count} active now${expired?`, ${expired} already expired`:''}.${next.announcements.length===0?' This clears all emergency notices.':''}`);
- }catch(e){say('summary','Cannot export invalid snapshot.');say('export-error',e.message);}
+function readEditor(withTime) {
+  const notice = {
+    id: $('notice-id').value.trim(), title: $('title').value.trim(), message: $('message').value.trim(),
+    severity: document.querySelector('input[name=severity]:checked')?.value,
+    linkText: $('link-text').value.trim() || undefined, linkUrl: $('link-url').value.trim() || undefined,
+  };
+  if (!withTime) return notice;
+  const original = editing === null ? null : proposed[editing];
+  notice.startsAt = editorTimestamp('start', original?.startsAt);
+  notice.expiresAt = editorTimestamp('end', original?.expiresAt);
+  if (!notice.id) {
+    throw new Error('Enter an announcement ID.');
+  }
+  if (!notice.title || !notice.message) {
+    throw new Error('Enter a title and message.');
+  }
+  if (Date.parse(notice.expiresAt) <= Date.parse(notice.startsAt)) {
+    throw new Error('Expiration must follow publication start.');
+  }
+  Object.assign(notice, parseAnnouncementLink(notice));
+  return notice;
 }
-function setWindow(minutes){const now=Math.floor(Date.now()/60000)*60000;$('start').value=formatPacificInput(now);$('end').value=formatPacificInput(now+minutes*60000);}
-function openEditor(i){
- if(editorOpen||!inputMatches())return;
- editing=i;editorOpen=true;const n=i===null?null:proposed[i];$('editor').hidden=false;
- $('editor-heading').textContent=n?'Edit emergency announcement':'New emergency announcement';
- $('notice-id').value=n?.id||`incident-${Date.now()}`;$('title').value=n?.title||'';$('message').value=n?.message||'';
- document.querySelectorAll('input[name=severity]').forEach(x=>x.checked=x.value===(n?.severity||'warning'));
- $('link-text').value=n?.linkText||'';$('link-url').value=n?.linkUrl||'';
- if(n){$('start').value=formatPacificInput(n.startsAt);$('end').value=formatPacificInput(n.expiresAt);}else setWindow(60);
- say('editor-error','');renderPreview();render();$('editor-heading').focus();
+function renderPreview() {
+  $('preview').replaceChildren(banner(readEditor(false)));
 }
-function closeEditor(){editing=null;editorOpen=false;$('editor').hidden=true;say('editor-error','');}
-function readEditor(withTime){
- const n={id:$('notice-id').value.trim(),title:$('title').value.trim(),message:$('message').value.trim(),severity:document.querySelector('input[name=severity]:checked')?.value,linkText:$('link-text').value.trim()||undefined,linkUrl:$('link-url').value.trim()||undefined};
- if(withTime){const original=editing===null?null:proposed[editing];n.startsAt=original&&$('start').value===formatPacificInput(original.startsAt)?original.startsAt:parsePacificInput($('start').value);n.expiresAt=original&&$('end').value===formatPacificInput(original.expiresAt)?original.expiresAt:parsePacificInput($('end').value);if(!n.id)throw new Error('Enter an announcement ID.');if(!n.title||!n.message)throw new Error('Enter a title and message.');if(Date.parse(n.expiresAt)<=Date.parse(n.startsAt))throw new Error('Expiration must follow publication start.');Object.assign(n,parseAnnouncementLink(n));}
- return n;
-}
-function renderPreview(){$('preview').replaceChildren(banner(readEditor(false)));}
-$('load').addEventListener('click',loadCurrent);
-$('environment').addEventListener('input',refreshExport);
-$('current').addEventListener('input',()=>{if(base){say('import-status',inputMatches()?`Loaded revision ${base.revision}.`:'Input changed; load the current feed to use it.');render();}});
-$('file').addEventListener('change',async()=>{const f=$('file').files[0];if(!f)return;try{if(f.size>1024*1024)throw new Error('File is larger than 1 MiB.');$('current').value=await f.text();loadCurrent();}catch(e){say('import-error',e.message);}finally{$('file').value='';}});
-$('add').addEventListener('click',()=>openEditor(null));
-$('clear').addEventListener('click',()=>{if(window.confirm('Clear all emergency announcements in the proposed snapshot? Nothing will be published.')){proposed=[];render();}});
-$('reset').addEventListener('click',()=>{if(window.confirm('Discard all proposed changes?')){proposed=clone(base.announcements);render();}});
-$('cancel').addEventListener('click',()=>{if(window.confirm('Discard this announcement edit?')){closeEditor();render();$('add').focus();}});
-$('editor').addEventListener('input',renderPreview);
-document.querySelectorAll('[data-duration]').forEach(b=>b.addEventListener('click',()=>setWindow(Number(b.dataset.duration))));
-$('editor').addEventListener('submit',e=>{
- e.preventDefault();say('editor-error','');
- try{
-  if(!inputMatches())throw new Error('Current JSON input changed. Reload the current feed before applying an edit.');
-  const n=readEditor(true);const list=clone(proposed);if(editing===null)list.push(n);else list[editing]=n;
-  proposed=parseEmergencyFeed({schemaVersion:1,revision:base.revision+1,announcements:list}).announcements;
-  closeEditor();render();$('add').focus();
- }catch(error){say('editor-error',error.message);}
+$('load').addEventListener('click', loadCurrent);
+$('environment').addEventListener('input', refreshExport);
+$('current').addEventListener('input', () => {
+  if (base) {
+    say('import-status', inputMatches() ? `Loaded revision ${base.revision}.` : 'Input changed; load the current feed to use it.');
+    render();
+  }
 });
-$('copy').addEventListener('click',async()=>{if(!exported)return;try{await navigator.clipboard.writeText(exported);say('copy-status','JSON copied. Not published.');}catch(_){$('output').focus();$('output').select();say('copy-status','Select Ctrl+C to copy the highlighted JSON.');}});
-$('download').addEventListener('click',()=>{if(!exported)return;const url=URL.createObjectURL(new Blob([exported],{type:'application/json'}));const a=element('a');a.href=url;a.download='announcements.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);say('copy-status','JSON exported. Not published.');});
-window.addEventListener('beforeunload',e=>{if(editorOpen||changed()){e.preventDefault();e.returnValue='';}});
+async function importFile() {
+  const file = $('file').files[0];
+  if (!file) return;
+  try {
+    if (file.size > 1024 * 1024) {
+      throw new Error('File is larger than 1 MiB.');
+    }
+    $('current').value = await file.text();
+    loadCurrent();
+  } catch (error) {
+    say('import-error', error.message);
+  } finally {
+    $('file').value = '';
+  }
+}
+$('file').addEventListener('change', importFile);
+$('add').addEventListener('click', () => openEditor(null));
+$('clear').addEventListener('click', () => {
+  if (window.confirm('Clear all emergency announcements in the proposed snapshot? Nothing will be published.')) {
+    proposed = [];
+    render();
+  }
+});
+$('reset').addEventListener('click', () => {
+  if (window.confirm('Discard all proposed changes?')) {
+    proposed = structuredClone(base.announcements);
+    render();
+  }
+});
+$('cancel').addEventListener('click', () => {
+  if (window.confirm('Discard this announcement edit?')) {
+    closeEditor();
+    render();
+    $('add').focus();
+  }
+});
+$('editor').addEventListener('input', renderPreview);
+document.querySelectorAll('[data-duration]').forEach(button => button.addEventListener('click', () => setWindow(Number(button.dataset.duration))));
+$('editor').addEventListener('submit', event => {
+  event.preventDefault();
+  say('editor-error', '');
+  try {
+    if (!inputMatches()) {
+      throw new Error('Current JSON input changed. Reload the current feed before applying an edit.');
+    }
+    const notice = readEditor(true);
+    const list = structuredClone(proposed);
+    if (editing === null) {
+      list.push(notice);
+    } else {
+      list[editing] = notice;
+    }
+    proposed = parseEmergencyFeed({schemaVersion: 1, revision: base.revision + 1, announcements: list}).announcements;
+    closeEditor();
+    render();
+    $('add').focus();
+  } catch (error) {
+    say('editor-error', error.message);
+  }
+});
+$('copy').addEventListener('click', async () => {
+  if (!exported) return;
+  try {
+    await navigator.clipboard.writeText(exported);
+    say('copy-status', 'JSON copied. Not published.');
+  } catch (_) {
+    // Local files or workstation policy may disallow clipboard access. Offer manual copying instead.
+    $('output').focus();
+    $('output').select();
+    say('copy-status', 'Select Ctrl+C to copy the highlighted JSON.');
+  }
+});
+$('download').addEventListener('click', () => {
+  if (!exported) return;
+  const url = URL.createObjectURL(new Blob([exported], {type: 'application/json'}));
+  const anchor = element('a');
+  anchor.href = url;
+  anchor.download = 'announcements.json';
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  say('copy-status', 'JSON exported. Not published.');
+});
+window.addEventListener('beforeunload', event => {
+  if (editorOpen || changed()) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+});
 </script>
 </body>
 </html>

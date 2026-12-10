@@ -121,6 +121,7 @@ test("severity is a labelled radio group with a live preview and optional hyperl
   const client = makeClient([]); show(client);
   await screen.findByText("No announcements on this page.");
   fireEvent.click(button("New announcement"));
+  expect(screen.getByRole("group", {name: "Display duration"})).toBeInTheDocument();
   const group = screen.getByRole("group", {name: "Severity"});
   expect(within(group).getAllByRole("radio")).toHaveLength(4);
   expect(within(group).getByRole("radio", {name: "Information"})).toBeChecked();

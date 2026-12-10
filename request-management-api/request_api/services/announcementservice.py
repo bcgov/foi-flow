@@ -8,6 +8,9 @@ from request_api.models.FOIAnnouncements import FOIAnnouncement, FOIAnnouncement
 from request_api.schemas.foiannouncement import FOIAnnouncementSchema
 
 
+ANNOUNCEMENT_NOT_FOUND = "Announcement not found."
+
+
 class AnnouncementNotFound(Exception):
     pass
 
@@ -72,7 +75,7 @@ class AnnouncementService:
                .filter_by(announcementid=announcementid)
                .populate_existing().with_for_update().one_or_none())
         if row is None:
-            raise AnnouncementNotFound("Announcement not found.")
+            raise AnnouncementNotFound(ANNOUNCEMENT_NOT_FOUND)
         if row.version != expected_version:
             raise AnnouncementConflict("Announcement has changed. Reload before editing.")
         return row
@@ -291,13 +294,13 @@ class AnnouncementService:
     def get_admin(announcementid):
         row = db.session.get(FOIAnnouncement, announcementid)
         if row is None:
-            raise AnnouncementNotFound("Announcement not found.")
+            raise AnnouncementNotFound(ANNOUNCEMENT_NOT_FOUND)
         return _admin(row)
 
     @staticmethod
     def history(announcementid):
         if db.session.query(FOIAnnouncement.announcementid).filter_by(announcementid=announcementid).first() is None:
-            raise AnnouncementNotFound("Announcement not found.")
+            raise AnnouncementNotFound(ANNOUNCEMENT_NOT_FOUND)
         rows = (db.session.query(FOIAnnouncementHistory)
                 .filter_by(announcementid=announcementid)
                 .order_by(FOIAnnouncementHistory.version.desc()).all())

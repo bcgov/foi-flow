@@ -65,7 +65,7 @@ Proposed ConfigMap name: `forms-flow-web-announcements`; key: `announcements.jso
 
 Production builds always select the deployed API and same-origin emergency endpoint; the localhost demo flag cannot override this. The opt-in local demo (`REACT_APP_FOI_ANNOUNCEMENT_POC=true` in development on localhost/127.0.0.1) uses separate loopback ports 4179 (emergency JSON) and 4180 (disposable admin API). The Admin UI displays a local development warning only in this mode. The synthetic API and emergency server must be run separately for demo use; do not point a demo at a shared database. The rest of the local FOI application can still connect to its normal configured services: use approved test accounts and synthetic request data only. No secrets should be checked into the repository.
 
-From `forms-flow-web`, run the builder parity check:
+From `forms-flow-web`, run the static builder parity and CSP hash check (no dynamic code execution). The shared validators are exercised by the focused React tests and browser smoke testing. After changing the embedded script or stylesheet, recalculate its exact SHA-256 base64 CSP hash using LF-normalized content and review the updated standalone file:
 
 ```powershell
 node .\tools\verify-emergency-announcement-builder.cjs
@@ -86,6 +86,7 @@ $tests = @(
     'src/components/FOI/Admin/Announcements/AnnouncementAdmin.test.js',
     'src/components/FOI/Admin/Announcements/AnnouncementDeliveryStatus.test.js',
     'src/apiManager/services/FOI/foiAnnouncementServices.test.js',
+    'src/apiManager/services/FOI/foiAnnouncementLocalServices.test.js',
     'src/constants/FOI/announcementConfig.test.js'
 )
 & node '.\node_modules\react-scripts\bin\react-scripts.js' test --watchAll=false --runInBand --runTestsByPath @tests --setupFilesAfterEnv $jestDom

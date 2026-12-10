@@ -1,9 +1,9 @@
-export const SEVERITIES = [
+export const SEVERITIES = new Set([
   "info",
   "warning",
   "critical",
   "success",
-];
+]);
 
 const SEVERITY_PRIORITY = {
   critical: 4,
@@ -37,7 +37,7 @@ export const isValidAnnouncement = (announcement) => {
     !title.trim() ||
     typeof message !== "string" ||
     !message.trim() ||
-    !SEVERITIES.includes(severity) ||
+    !SEVERITIES.has(severity) ||
     !hasTimezone(startsAt) ||
     !hasTimezone(expiresAt)
   ) {

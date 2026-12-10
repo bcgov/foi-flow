@@ -46,6 +46,10 @@ test("session scope requires an authorized identity and is stable across group o
   expect(announcementSessionScope(true, false, user)).toBeNull();
   expect(announcementSessionScope(true, true, {})).toBeNull();
   expect(announcementSessionScope(true, true, { ...user, preferred_username: "different" })).not.toBe(scope);
+  const distinctGroups = ["/é", "/e\u0301", "/A", "/a"];
+  const mixed = announcementSessionScope(true, true, {...user, groups: distinctGroups});
+  expect(mixed).toEqual(JSON.stringify(["test", ["/A", "/a", "/e\u0301", "/é"]]));
+  expect(announcementSessionScope(true, true, {...user, groups: [...distinctGroups].reverse()})).toBe(mixed);
 });
 
 test("accepts and preserves valid optional links and rejects unsafe pairs", () => {

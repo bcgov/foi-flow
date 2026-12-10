@@ -3,6 +3,13 @@ import { parseAnnouncementLink } from "./announcementLink";
 
 export const ADMIN_MAX_STALE_MS = 5 * 60 * 1000;
 
+// Use explicit code-unit ordering, including case and distinct Unicode strings.
+const compareGroupNames = (left, right) => {
+  if (left < right) return -1;
+  if (left > right) return 1;
+  return 0;
+};
+
 // Never use the token itself as a React state/cache key.
 export const announcementSessionScope = (authenticated, authorized, detail) => {
   if (authenticated !== true || authorized !== true) return null;
@@ -10,7 +17,7 @@ export const announcementSessionScope = (authenticated, authorized, detail) => {
   const groups = detail?.groups;
   if (typeof identity !== "string" || !identity.trim() || !Array.isArray(groups) ||
       !groups.length || groups.some(group => typeof group !== "string")) return null;
-  return JSON.stringify([identity, [...groups].sort()]);
+  return JSON.stringify([identity, [...groups].sort(compareGroupNames)]);
 };
 
 export const parseAdminFeed = (payload) => {

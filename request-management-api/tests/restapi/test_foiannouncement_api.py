@@ -34,8 +34,9 @@ class AnnouncementApiTest(unittest.TestCase):
             def test_boundary(*args, **kwargs):
                 if request.headers.get("Authorization") != "Bearer local-test-only":
                     return {"message": "Authentication required."}, 401
-                g.token_info = self.claims
-                return handler(*args, **kwargs)
+                # Restore the request-local claim even when the handler raises.
+                with patch.object(g, "token_info", self.claims, create=True):
+                    return handler(*args, **kwargs)
             return test_boundary
 
         api = Api(self.app, doc=False)

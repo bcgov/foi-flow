@@ -161,6 +161,8 @@ class AnnouncementPersistenceTest(unittest.TestCase):
                         {**good, "linkUrl": "https://user@example.com"},
                         {**good, "linkUrl": "https://127.0.0.1"},
                         {**good, "linkUrl": "https://example.com:65536"},
+                        {**good, "linkUrl": "https://example.com:0"},
+                        {**good, "linkUrl": "https://example.com:１２３"},
                         {**good, "linkUrl": "https://example.com/%zz"},
                         {**good, "linkUrl": "https://example.com/a b"},
                         {**good, "linkUrl": "https://example.com/" + "x" * 2048}):

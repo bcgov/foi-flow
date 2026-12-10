@@ -9,8 +9,12 @@ import AnnouncementBanner from "../../Announcements/AnnouncementBanner";
 import {displayPacific} from "./announcementAdminUtils";
 
 function FeedHeading({label, result}) {
-  const Icon = !result ? InfoOutlinedIcon : result.ok ? CheckCircleOutlineIcon : ErrorOutlineIcon;
-  const state = !result ? "unchecked" : result.ok ? "available" : "unavailable";
+  let Icon = InfoOutlinedIcon;
+  let state = "unchecked";
+  if (result) {
+    Icon = result.ok ? CheckCircleOutlineIcon : ErrorOutlineIcon;
+    state = result.ok ? "available" : "unavailable";
+  }
   return <strong className="announcement-feed-heading"><Icon className={`announcement-feed-icon announcement-feed-icon--${state}`} aria-hidden="true" focusable="false"/>{label}</strong>;
 }
 
@@ -47,6 +51,7 @@ export default function AnnouncementDeliveryStatus({client, fetcher = (...args) 
         const notices = parseAdminFeed(await deadline(() => client.active(signal), 10000));
         if (!signal.aborted) setAdmin({ok: true, checkedAt: Date.now(), confirmedAt: Date.now(), count: notices.length});
       } catch (_) {
+        // Report failure without exposing raw transport errors or credentials.
         if (!signal.aborted) setAdmin(previous => ({ok: false, checkedAt: Date.now(), confirmedAt: previous?.confirmedAt}));
       }
     };
@@ -65,6 +70,7 @@ export default function AnnouncementDeliveryStatus({client, fetcher = (...args) 
         snapshot.current = accepted;
         setEmergency({ok: true, checkedAt: Date.now(), confirmedAt: accepted.confirmedAt, revision: accepted.revision, notices: getVisibleEmergencyAnnouncements(accepted)});
       } catch (_) {
+        // An invalid/stale feed is an unavailable result, not a successful empty feed.
         if (!signal.aborted) setEmergency(previous => ({ok: false, checkedAt: Date.now(), confirmedAt: previous?.confirmedAt, revision: previous?.revision}));
       } finally {abort(); signal.removeEventListener("abort", abort);}
     };
@@ -74,7 +80,10 @@ export default function AnnouncementDeliveryStatus({client, fetcher = (...args) 
       controller.abort(); running.current = null;
     }
   };
-  const describe = (result) => !result ? "Not checked" : result.ok ? "Available at last check" : "Unavailable or invalid at last check";
+  const describe = (result) => {
+    if (!result) return "Not checked";
+    return result.ok ? "Available at last check" : "Unavailable or invalid at last check";
+  };
   const stamp = result => result?.checkedAt ? ` · Checked ${displayPacific(result.checkedAt)}` : "";
   return <section className="announcement-delivery-status" aria-label="Announcement delivery">
     <div className="announcement-list-heading"><h2>Announcement delivery</h2><button type="button" disabled={checking} onClick={check}>{checking ? "Checking…" : "Check delivery"}</button></div>
