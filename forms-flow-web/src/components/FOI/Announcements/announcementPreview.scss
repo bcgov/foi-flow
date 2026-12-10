@@ -1,0 +1,114 @@
+.foi-announcement-poc {
+  position: fixed;
+  top: var(--foi-poc-header-bottom, 0px);
+  left: 0;
+  right: 0;
+  z-index: 1029;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+#app.foi-announcement-poc-active {
+  --foi-poc-content-top: calc(
+    var(--foi-poc-header-bottom, 0px) +
+    var(--foi-poc-banner-height, 0px)
+  );
+
+  --foi-poc-available-height: max(
+    0px,
+    calc(100vh - var(--foi-poc-content-top))
+  );
+
+  --foi-poc-request-top-gap: max(
+    0px,
+    calc(65px - var(--foi-poc-header-bottom, 0px))
+  );
+}
+
+// Reserve space for the fixed header and announcement together.
+// The application shell is unchanged when no announcement is active.
+#app.foi-announcement-poc-active > .foi-announcement-shell {
+  padding-top: var(--foi-poc-content-top);
+  box-sizing: border-box;
+}
+
+// Shared IAO and Ministry dashboard layout.
+#app.foi-announcement-poc-active .foi-container {
+  height: var(--foi-poc-available-height);
+  box-sizing: border-box;
+}
+
+#app.foi-announcement-poc-active .foi-grid-container {
+  padding-top: max(
+    0px,
+    calc(72px - var(--foi-poc-header-bottom, 0px))
+  ) !important;
+}
+
+// IAO requests, historical requests and Ministry review.
+#app.foi-announcement-poc-active .foiformcontent {
+  height: var(--foi-poc-available-height);
+  padding-top: var(--foi-poc-request-top-gap);
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+#app.foi-announcement-poc-active .foitabheadercollection {
+  top: calc(
+    var(--foi-poc-content-top) +
+    var(--foi-poc-request-top-gap)
+  );
+
+  max-height: max(
+    0px,
+    calc(
+      var(--foi-poc-available-height) -
+      var(--foi-poc-request-top-gap)
+    )
+  );
+
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+// Keep sidebar status information in the scrollable content.
+#app.foi-announcement-poc-active
+.foitabheadercollection .foileftpanelstatus {
+  position: relative;
+  bottom: auto;
+}
+
+// Existing Admin and Divisions pages.
+#app.foi-announcement-poc-active .admin-container,
+#app.foi-announcement-poc-active .divisions-container {
+  height: var(--foi-poc-available-height);
+  box-sizing: border-box;
+  overflow-y: auto;
+
+  padding-top: max(
+    12px,
+    calc(5% - var(--foi-poc-header-bottom, 0px))
+  ) !important;
+}
+
+// Home and sign-in screen.
+#app.foi-announcement-poc-active .home-page {
+  height: var(--foi-poc-available-height);
+  min-height: 0;
+  overflow-y: auto;
+  box-sizing: border-box;
+
+  padding-top: max(
+    0px,
+    calc(60px - var(--foi-poc-header-bottom, 0px))
+  );
+}
+
+// The Attachment Viewer normally has no navigation header.
+#app.foi-announcement-poc-active iframe.documentviewer {
+  position: fixed;
+  top: var(--foi-poc-content-top);
+  left: 0;
+  width: 100%;
+  height: var(--foi-poc-available-height);
+}

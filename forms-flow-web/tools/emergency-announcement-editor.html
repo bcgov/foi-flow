@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-vtsDShszOSEaYY+nWDBMmBmIWK6sdON9dCzUkLqXzdk='; style-src 'sha256-HKNJjQ4A2mgW7FkzmUf82mXjKUvSTSbBU5/zyI2y+I8='; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>FOI FLOW | Emergency announcement builder</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f3f5;color:#313132;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}header{background:#003366;color:white;border-bottom:3px solid #fcba19;padding:18px 24px}header strong{font-size:18px}main{max-width:1000px;margin:24px auto;padding:0 16px 40px}h1{font-size:28px;line-height:1.25;margin:0 0 10px}h2{font-size:20px;margin:0 0 12px}h3{font-size:17px;margin:0 0 6px}p{margin:6px 0 12px}section{background:#fff;border:1px solid #cbd0d5;padding:20px;margin:16px 0}label,legend{font-weight:600}label{display:block;margin:12px 0 5px}input:not([type=radio]),textarea{display:block;width:100%;border:1px solid #73777c;border-radius:3px;background:#fff;color:inherit;padding:9px;font:inherit}textarea{resize:vertical;min-height:90px}textarea.json{font:13px/1.5 ui-monospace,Consolas,monospace;min-height:160px}button{font:inherit;font-weight:500;padding:8px 12px;border:1px solid #38598a;border-radius:4px;color:#38598a;background:white;cursor:pointer;min-height:40px}button.primary{background:#38598a;color:white;font-weight:600}button:disabled{opacity:.5;cursor:not-allowed}button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #38598a;outline-offset:2px}.actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px}.muted,small{font-size:14px;color:#505050}.callout{background:#e8f1fa;border-left:4px solid #38598a;padding:12px 16px;margin:16px 0}.warning{background:#fff5d1;border-left-color:#785600}.error{color:#a12622;font-weight:600;white-space:pre-wrap}.success{color:#2e6b37}.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}fieldset{border:0;padding:0;margin:14px 0;min-width:0}fieldset label{display:inline-flex;align-items:center;gap:6px;font-weight:500;margin:6px 12px 6px 0}.notice{border:1px solid #ddd;margin:10px 0;padding:12px;overflow-wrap:anywhere}.banner{padding:12px;border-left:4px solid;overflow-wrap:anywhere}.banner p{white-space:pre-wrap;margin:5px 0}.info{background:#e8f1fa;border-color:#38598a}.warning-severity{background:#fff5d1;border-color:#785600}.critical{background:#fbeaea;border-color:#a12622}.restored{background:#e9f4e9;border-color:#2e6b37}.preview-link{color:#244b76;text-decoration:underline}.status{font-weight:600}.revision{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px;background:#f1f4f7;margin:12px 0}.code{font-family:ui-monospace,Consolas,monospace;overflow-wrap:anywhere}details{margin-top:10px}summary{cursor:pointer;font-weight:600}[hidden]{display:none!important}@media(max-width:640px){.split{grid-template-columns:1fr}section{padding:14px}header{padding:14px}main{margin:14px auto}h1{font-size:24px}}
+.file-label{margin:0;font-weight:500}input.file-input{width:auto;max-width:100%;padding:4px}.preview-heading{margin-top:16px}pre.code{white-space:pre-wrap}output{display:block;margin:6px 0 12px}.actions output{margin:0}
+</style>
+</head>
+<body>
+<header><strong>FOI FLOW</strong> <span> · Operational tools</span></header>
+<main>
+<h1>Emergency announcement builder</h1>
+<p>Prepare and validate the JSON for the <code>forms-flow-web-announcements</code> ConfigMap. This offline utility never connects to OpenShift or publishes anything.</p>
+<div class="callout warning"><strong>Before you start:</strong> Confirm the correct cluster and namespace. Copy the current <code>data["announcements.json"]</code> value, not the entire ConfigMap. Never guess or reset its revision. Do not enter personal information, secrets or restricted incident details.</div>
+<section aria-labelledby="import-heading">
+<h2 id="import-heading">1. Load the current emergency feed</h2>
+<label for="environment">Target environment (required label, not verified)</label>
+<input id="environment" placeholder="e.g. d7abee-dev / Silver" maxlength="100" autocomplete="off">
+<label for="current">Current announcements.json</label>
+<textarea id="current" class="json" rows="7" spellcheck="false" placeholder='Paste the current JSON snapshot here.'></textarea>
+<div class="actions"><button id="load" class="primary">Load current feed</button><label for="file" class="file-label">Or import JSON file:</label><input id="file" type="file" accept=".json,application/json" class="file-input"></div>
+<output id="import-status" class="muted">No current snapshot loaded.</output><p id="import-error" class="error" role="alert" hidden></p>
+</section>
+<section id="manage" aria-labelledby="manage-heading" hidden>
+<h2 id="manage-heading">2. Prepare the next snapshot</h2>
+<div class="revision"><span>Current revision: <strong id="base-revision"></strong></span><span>Proposed revision: <strong id="next-revision"></strong></span></div>
+<p class="muted">Each export is the complete replacement snapshot. Unchanged notices are retained. The revision advances only once from the imported snapshot; re-import the live feed before preparing another update.</p>
+<div class="actions"><button id="add" class="primary">Add announcement</button><button id="clear">Clear all announcements</button><button id="reset">Discard proposed changes</button></div>
+<div id="notices" aria-label="Notices in proposed snapshot"></div>
+<form id="editor" hidden>
+<h3 id="editor-heading" tabindex="-1">Announcement editor</h3>
+<label for="notice-id">Announcement ID</label><input id="notice-id" required maxlength="100" autocomplete="off"><small>Unique identifier, e.g. incident-20261210-01. Keep the same ID when updating an existing incident.</small>
+<label for="title">Title</label><input id="title" maxlength="120" required>
+<label for="message">Message</label><textarea id="message" maxlength="1000" rows="4" required></textarea><small>State the impact, what users should do, and when to expect the next update.</small>
+<fieldset><legend>Severity</legend><label><input type="radio" name="severity" value="info"> Information</label><label><input type="radio" name="severity" value="warning"> Warning</label><label><input type="radio" name="severity" value="critical"> Critical</label><label><input type="radio" name="severity" value="success"> Service restored</label></fieldset>
+<div class="split"><div><label for="start">Publication start (PT)</label><input type="datetime-local" id="start" required></div><div><label for="end">Expiration (PT)</label><input type="datetime-local" id="end" required></div></div>
+<div class="actions"><button type="button" data-duration="30">Now + 30 min</button><button type="button" data-duration="60">Now + 1 hour</button><button type="button" data-duration="240">Now + 4 hours</button><button type="button" data-duration="1440">Now + 24 hours</button></div>
+<small>Dates are converted from America/Vancouver to explicit UTC. The start time is fixed when selected, not when applied to OpenShift. Check the window before publishing.</small>
+<div class="split"><div><label for="link-text">Link display text (optional)</label><input id="link-text" maxlength="120" placeholder="View service details"></div><div><label for="link-url">Link URL (optional)</label><input id="link-url" maxlength="2048" placeholder="https://..."></div></div><small>Supply both fields or leave both blank. HTTPS URLs only. Use approved destinations.</small>
+<p id="editor-error" class="error" role="alert" hidden></p>
+<h3 class="preview-heading">Banner preview</h3><div id="preview"></div>
+<div class="actions"><button class="primary" type="submit">Apply to proposed snapshot</button><button id="cancel" type="button">Cancel edit</button></div>
+</form>
+<p id="manage-error" class="error" role="alert" hidden></p>
+</section>
+<section id="export" aria-labelledby="export-heading" hidden>
+<h2 id="export-heading">3. Validate and export</h2>
+<output id="summary" class="status"></output><p id="export-error" class="error" role="alert" hidden></p>
+<label for="output">Proposed announcements.json</label><textarea id="output" class="json" rows="10" readonly spellcheck="false"></textarea>
+<div class="actions"><button id="copy" class="primary" disabled>Copy JSON</button><button id="download" disabled>Download JSON</button><output id="copy-status" class="muted"></output></div>
+<div class="callout warning"><strong>Exporting does not publish.</strong> Re-read the live ConfigMap and confirm its revision and content still match the imported snapshot. Use the approved concurrency-safe OpenShift publishing procedure (resourceVersion check), not a blind overwrite. Verify the deployed endpoint and all replicas afterward.</div>
+<details><summary>How to retrieve the current feed</summary><p>Use the approved OpenShift console to view the named ConfigMap and copy the value of <code>announcements.json</code>, or use a read-only CLI command with your approved context:</p><pre class="code">oc --context &lt;approved-context&gt; -n &lt;namespace&gt; get configmap forms-flow-web-announcements -o json | jq -r '.data["announcements.json"]'</pre><p>To publish, follow the team's approved runbook. A withdrawn feed is a higher revision with an empty <code>announcements</code> array, not a deleted ConfigMap.</p></details>
+</section>
+<p class="muted">Schema version 1 · No network requests, saved browser data, third-party dependencies or credentials. Keep this file available independently of FOI FLOW. Use the latest reviewed version of the builder.</p>
+</main>
+<script>
+'use strict';
+/* BEGIN SHARED ANNOUNCEMENT VALIDATION */
+const SEVERITIES = new Set([
+  "info",
+  "warning",
+  "critical",
+  "success",
+]);
+
+const SEVERITY_PRIORITY = {
+  critical: 4,
+  warning: 3,
+  info: 2,
+  success: 1,
+};
+
+const hasTimezone = (value) =>
+  typeof value === "string" &&
+  /(?:Z|[+-]\d{2}:\d{2})$/i.test(value);
+
+const isValidAnnouncement = (announcement) => {
+  if (!announcement || typeof announcement !== "object") {
+    return false;
+  }
+
+  const {
+    id,
+    title,
+    message,
+    severity,
+    startsAt,
+    expiresAt,
+  } = announcement;
+
+  if (
+    (typeof id !== "string" && typeof id !== "number") ||
+    !String(id).trim() ||
+    typeof title !== "string" ||
+    !title.trim() ||
+    typeof message !== "string" ||
+    !message.trim() ||
+    !SEVERITIES.has(severity) ||
+    !hasTimezone(startsAt) ||
+    !hasTimezone(expiresAt)
+  ) {
+    return false;
+  }
+
+  const start = Date.parse(startsAt);
+  const end = Date.parse(expiresAt);
+
+  return (
+    Number.isFinite(start) &&
+    Number.isFinite(end) &&
+    end > start
+  );
+};
+
+const isActiveAnnouncement = (
+  announcement,
+  now = Date.now()
+) => {
+  if (!isValidAnnouncement(announcement)) {
+    return false;
+  }
+
+  return (
+    now >= Date.parse(announcement.startsAt) &&
+    now < Date.parse(announcement.expiresAt)
+  );
+};
+
+const selectActiveAnnouncements = (
+  { admin = [], emergency = [] } = {},
+  now = Date.now()
+) => {
+  const normalize = (items, source) =>
+    (Array.isArray(items) ? items : [])
+      .filter((item) => isActiveAnnouncement(item, now))
+      .map((item) => ({ ...item, source }));
+
+  return [
+    ...normalize(emergency, "emergency"),
+    ...normalize(admin, "admin"),
+  ].sort((a, b) => {
+    // Emergency notices always take source priority.
+    if (a.source !== b.source) {
+      return a.source === "emergency" ? -1 : 1;
+    }
+
+    // Higher severity first.
+    const severityDifference =
+      SEVERITY_PRIORITY[b.severity] -
+      SEVERITY_PRIORITY[a.severity];
+
+    if (severityDifference !== 0) {
+      return severityDifference;
+    }
+
+    // Most recent publication first.
+    const dateDifference =
+      Date.parse(b.startsAt) - Date.parse(a.startsAt);
+
+    if (dateDifference !== 0) {
+      return dateDifference;
+    }
+
+    return String(a.id).localeCompare(String(b.id));
+  });
+};
+
+// Use the same deliberately narrow link contract in the editor and both feeds.
+// No HTML, relative URLs, credentials, IP literals, or non-HTTPS schemes.
+const DNS_LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
+
+const isSafeAnnouncementUrl = (value) => {
+  if (typeof value !== "string" || !value || value.length > 2048 ||
+      /[^\x21-\x7e]/.test(value) || /[\\<>"`]/.test(value) || /%(?![0-9a-f]{2})/i.test(value)) return false;
+  const authority = /^https:\/\/([^/?#]+)(?:[/?#].*)?$/i.exec(value);
+  if (!authority) return false;
+  const match = /^([A-Za-z0-9.-]+)(?::(\d{1,5}))?$/.exec(authority[1]);
+  if (!match) return false;
+  const [, host, port] = match;
+  const labels = host.split(".");
+  if (host.length > 253 || labels.length < 2 || !labels.every(label => DNS_LABEL.test(label)) ||
+      !/^[A-Za-z]/.test(labels.at(-1)) || (port && (+port < 1 || +port > 65535))) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && url.hostname === host.toLowerCase();
+  } catch (_) {
+    // URL parsing can reject a malformed address. Fail closed without exposing its contents.
+    return false;
+  }
+};
+
+// Absent/null fields are backward compatible. Present fields must form a valid pair.
+const parseAnnouncementLink = (notice) => {
+  const { linkText, linkUrl } = notice || {};
+  if (linkText == null && linkUrl == null) return {};
+  if (typeof linkText !== "string" || !linkText.trim() || linkText.length > 120 ||
+      typeof linkUrl !== "string" || linkUrl.length > 2048 || !isSafeAnnouncementUrl(linkUrl.trim())) {
+    throw new Error("Provide link text (1–120 characters) and a valid HTTPS URL (up to 2,048 characters), or leave both blank.");
+  }
+  return { linkText: linkText.trim(), linkUrl: linkUrl.trim() };
+};
+
+// Defense in depth: never render an invalid href, even if a caller bypasses a feed parser.
+const getAnnouncementLink = (notice) => {
+  try { return parseAnnouncementLink(notice); }
+  catch (_) { return {}; }
+};
+
+
+const MAX_STALE_MS = 5 * 60 * 1000;
+
+const parseEmergencyFeed = (payload) => {
+  if (
+    payload?.schemaVersion !== 1 ||
+    !Number.isSafeInteger(payload.revision) ||
+    payload.revision < 0 ||
+    !Array.isArray(payload.announcements) ||
+    payload.announcements.length > 10
+  ) {
+    throw new Error("Invalid announcement feed");
+  }
+
+  const ids = new Set();
+
+  const announcements = payload.announcements.map((item) => {
+    if (!isValidAnnouncement(item)) {
+      throw new Error("Invalid announcement");
+    }
+
+    const id = String(item.id).trim();
+
+    if (
+      ids.has(id) ||
+      id.length > 100 ||
+      item.title.length > 120 ||
+      item.message.length > 1000
+    ) {
+      throw new Error("Invalid announcement fields");
+    }
+
+    ids.add(id);
+
+    return {
+      id,
+      title: item.title.trim(),
+      message: item.message,
+      severity: item.severity,
+      startsAt: item.startsAt,
+      expiresAt: item.expiresAt,
+      ...parseAnnouncementLink(item),
+    };
+  });
+
+  return {
+    schemaVersion: 1,
+    revision: payload.revision,
+    announcements,
+  };
+};
+
+const acceptEmergencySnapshot = (
+  previous,
+  payload,
+  now = Date.now()
+) => {
+  const next = parseEmergencyFeed(payload);
+
+  if (previous) {
+    if (next.revision < previous.revision) {
+      throw new Error("Older announcement revision");
+    }
+
+    if (
+      next.revision === previous.revision &&
+      JSON.stringify(next.announcements) !==
+        JSON.stringify(previous.announcements)
+    ) {
+      throw new Error("Conflicting announcement revision");
+    }
+  }
+
+  return {
+    ...next,
+    confirmedAt: now,
+  };
+};
+
+const getVisibleEmergencyAnnouncements = (
+  snapshot,
+  now = Date.now()
+) => {
+  if (
+    !snapshot ||
+    now - snapshot.confirmedAt >= MAX_STALE_MS
+  ) {
+    return [];
+  }
+
+  return selectActiveAnnouncements(
+    { emergency: snapshot.announcements },
+    now
+  );
+};
+
+const PACIFIC_ZONE = "America/Vancouver";
+const formatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: PACIFIC_ZONE,
+  year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+
+const formatPacificInput = (value) => {
+  const date = new Date(value);
+  const parts = Object.fromEntries(formatter.formatToParts(date).map(({type, value: part}) => [type, part]));
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+};
+
+// Resolve a wall-clock minute using the browser's IANA timezone rules, not the
+// workstation timezone or a hard-coded offset. Reject gaps and overlaps.
+const parsePacificInput = (value) => {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) {
+    throw new Error("Enter a valid Pacific date and time.");
+  }
+  const wall = new Date(`${value}:00Z`);
+  if (!Number.isFinite(wall.getTime()) || wall.toISOString().slice(0, 16) !== value) {
+    throw new Error("Enter a valid Pacific date and time.");
+  }
+  const offsets = new Set();
+  for (let hours = -36; hours <= 36; hours += 6) {
+    const instant = wall.getTime() + hours * 3600000;
+    const local = Date.parse(`${formatPacificInput(instant)}:00Z`);
+    offsets.add(local - instant);
+  }
+  const candidates = [...offsets].map((offset) => wall.getTime() - offset)
+    .filter((instant) => formatPacificInput(instant) === value);
+  if (candidates.length !== 1) {
+    throw new Error(candidates.length === 0
+      ? "That Pacific time does not exist. Choose a time outside the clock change."
+      : "That Pacific time occurs twice. Choose a time outside the clock change.");
+  }
+  return new Date(candidates[0]).toISOString();
+};
+
+const displayPacific = (value) => {
+  if (!value) return "—";
+  return `${formatPacificInput(value).replace("T", " ")} PT`;
+};
+
+/* END SHARED ANNOUNCEMENT VALIDATION */
+/* Standalone UI: never writes to OpenShift or stores incident data. */
+const $ = id => document.getElementById(id);
+const labels = {info: 'Information', warning: 'Service advisory', critical: 'Service disruption', success: 'Service update'};
+const classes = {info: 'info', warning: 'warning-severity', critical: 'critical', success: 'restored'};
+let base = null;
+let proposed = [];
+let editing = null;
+let editorOpen = false;
+let loadedInput = '';
+let exported = '';
+
+function say(id, text) {
+  const target = $(id);
+  target.textContent = text;
+  target.hidden = !text;
+}
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) {
+    node.textContent = text;
+  }
+  if (className) {
+    node.className = className;
+  }
+  return node;
+}
+function action(text, fn) {
+  const button = element('button', text);
+  button.type = 'button';
+  button.addEventListener('click', fn);
+  return button;
+}
+const changed = () => base && JSON.stringify(base.announcements) !== JSON.stringify(proposed);
+const inputMatches = () => $('current').value === loadedInput;
+function rejectUnknown(obj, keys, name) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    throw new Error(`${name} must be an object.`);
+  }
+  const extra = Object.keys(obj).filter(k => !keys.includes(k));
+  if (extra.length) {
+    throw new Error(`${name} has unsupported fields: ${extra.join(', ')}. Use a compatible builder rather than dropping them.`);
+  }
+}
+function readFeed(text) {
+  const raw = JSON.parse(text);
+  rejectUnknown(raw, ['schemaVersion', 'revision', 'announcements'], 'Feed');
+  if (!Array.isArray(raw.announcements)) {
+    throw new Error('Announcements must be an array.');
+  }
+  raw.announcements.forEach((n, i) => rejectUnknown(n, ['id', 'severity', 'title', 'message', 'startsAt', 'expiresAt', 'linkText', 'linkUrl'], `Notice ${i + 1}`));
+  return parseEmergencyFeed(raw);
+}
+function loadCurrent() {
+  try {
+    const text = $('current').value;
+    const value = readFeed(text);
+    if (value.revision >= Number.MAX_SAFE_INTEGER) {
+      throw new Error('Revision cannot be incremented safely. Escalate to DevOps.');
+    }
+    if (base && (changed() || editorOpen) && !window.confirm('Discard the proposed changes and load this snapshot?')) {
+      render();
+      return;
+    }
+    base = value;
+    proposed = structuredClone(value.announcements);
+    loadedInput = text;
+    closeEditor();
+    $('manage').hidden = false;
+    $('export').hidden = false;
+    $('base-revision').textContent = base.revision;
+    $('next-revision').textContent = base.revision + 1;
+    say('import-error', '');
+    say('import-status', `Loaded revision ${base.revision} with ${proposed.length} notice(s).`);
+    say('manage-error', '');
+    render();
+  } catch (error) {
+    say('import-error', `Cannot load feed: ${error.message}`);
+    if (base) render();
+    else refreshExport();
+  }
+}
+function banner(notice) {
+  const preview = element('div', undefined, `banner ${classes[notice.severity] || 'info'}`);
+  preview.append(element('strong', `${labels[notice.severity] || 'Information'}: ${notice.title || 'Announcement title'}`), element('p', notice.message || 'Announcement message'));
+  const link = getAnnouncementLink(notice);
+  if (link.linkUrl) {
+    preview.append(element('div', link.linkText + ' ↗', 'preview-link'), element('small', link.linkUrl));
+  }
+  return preview;
+}
+function noticeStatus(notice, now) {
+  if (now >= Date.parse(notice.expiresAt)) return 'Expired';
+  return now < Date.parse(notice.startsAt) ? 'Scheduled' : 'Active';
+}
+function renderNotice(notice, index) {
+  const row = element('article', undefined, 'notice');
+  row.append(element('div', `${notice.id} · ${noticeStatus(notice, Date.now())} · ${displayPacific(notice.startsAt)} to ${displayPacific(notice.expiresAt)}`, 'muted'), banner(notice));
+  const buttons = element('div', undefined, 'actions');
+  const edit = action('Edit', () => openEditor(index));
+  const remove = action('Remove', () => {
+    if (window.confirm(`Remove "${notice.title}" from the proposed snapshot?`)) {
+      proposed.splice(index, 1);
+      render();
+    }
+  });
+  edit.setAttribute('aria-label', `Edit ${notice.title}`);
+  remove.setAttribute('aria-label', `Remove ${notice.title}`);
+  edit.disabled = remove.disabled = editorOpen || !inputMatches();
+  buttons.append(edit, remove);
+  row.append(buttons);
+  return row;
+}
+function render() {
+  const list = $('notices');
+  list.replaceChildren();
+  if (!proposed.length) {
+    list.append(element('p', 'No notices in proposed snapshot.', 'muted'));
+  }
+  proposed.forEach((notice, index) => list.append(renderNotice(notice, index)));
+  $('add').disabled = editorOpen || proposed.length >= 10 || !inputMatches();
+  $('clear').disabled = editorOpen || !proposed.length || !inputMatches();
+  $('reset').disabled = !changed() || editorOpen || !inputMatches();
+  refreshExport();
+}
+function exportProblem() {
+  if (!inputMatches()) return 'Current JSON input changed. Load it again before exporting.';
+  if (editorOpen) return 'Apply or cancel the open announcement edit first.';
+  if (!changed()) return 'No changes yet. Add, edit or remove a notice to prepare an update.';
+  if (!$('environment').value.trim()) return 'Enter the target environment label before exporting.';
+  return '';
+}
+function exportSummary(next) {
+  const count = selectActiveAnnouncements({emergency: next.announcements}).length;
+  const expired = next.announcements.filter(notice => Date.parse(notice.expiresAt) <= Date.now()).length;
+  const expiryText = expired ? `, ${expired} already expired` : '';
+  const clearText = next.announcements.length === 0 ? ' This clears all emergency notices.' : '';
+  return `Valid proposal for ${$('environment').value.trim()} (label only): revision ${next.revision}, ${next.announcements.length} total, ${count} active now${expiryText}.${clearText}`;
+}
+function refreshExport() {
+  exported = '';
+  $('output').value = '';
+  $('copy').disabled = $('download').disabled = true;
+  say('copy-status', '');
+  say('export-error', '');
+  if (!base) return;
+  const problem = exportProblem();
+  if (problem) {
+    say('summary', problem);
+    return;
+  }
+  try {
+    const next = readFeed(JSON.stringify({schemaVersion: 1, revision: base.revision + 1, announcements: proposed}));
+    acceptEmergencySnapshot(base, next);
+    exported = JSON.stringify(next, null, 2) + '\n';
+    $('output').value = exported;
+    $('copy').disabled = $('download').disabled = false;
+    say('summary', exportSummary(next));
+  } catch (error) {
+    say('summary', 'Cannot export invalid snapshot.');
+    say('export-error', error.message);
+  }
+}
+function setWindow(minutes) {
+  const now = Math.floor(Date.now() / 60000) * 60000;
+  $('start').value = formatPacificInput(now);
+  $('end').value = formatPacificInput(now + minutes * 60000);
+}
+function openEditor(index) {
+  if (editorOpen || !inputMatches()) return;
+  editing = index;
+  editorOpen = true;
+  const notice = index === null ? null : proposed[index];
+  $('editor').hidden = false;
+  $('editor-heading').textContent = notice ? 'Edit emergency announcement' : 'New emergency announcement';
+  $('notice-id').value = notice?.id || `incident-${Date.now()}`;
+  $('title').value = notice?.title || '';
+  $('message').value = notice?.message || '';
+  document.querySelectorAll('input[name=severity]').forEach(input => {
+    input.checked = input.value === (notice?.severity || 'warning');
+  });
+  $('link-text').value = notice?.linkText || '';
+  $('link-url').value = notice?.linkUrl || '';
+  if (notice) {
+    $('start').value = formatPacificInput(notice.startsAt);
+    $('end').value = formatPacificInput(notice.expiresAt);
+  } else {
+    setWindow(60);
+  }
+  say('editor-error', '');
+  renderPreview();
+  render();
+  $('editor-heading').focus();
+}
+function closeEditor() {
+  editing = null;
+  editorOpen = false;
+  $('editor').hidden = true;
+  say('editor-error', '');
+}
+function editorTimestamp(inputId, originalValue) {
+  const value = $(inputId).value;
+  if (originalValue && value === formatPacificInput(originalValue)) return originalValue;
+  return parsePacificInput(value);
+}
+function readEditor(withTime) {
+  const notice = {
+    id: $('notice-id').value.trim(), title: $('title').value.trim(), message: $('message').value.trim(),
+    severity: document.querySelector('input[name=severity]:checked')?.value,
+    linkText: $('link-text').value.trim() || undefined, linkUrl: $('link-url').value.trim() || undefined,
+  };
+  if (!withTime) return notice;
+  const original = editing === null ? null : proposed[editing];
+  notice.startsAt = editorTimestamp('start', original?.startsAt);
+  notice.expiresAt = editorTimestamp('end', original?.expiresAt);
+  if (!notice.id) {
+    throw new Error('Enter an announcement ID.');
+  }
+  if (!notice.title || !notice.message) {
+    throw new Error('Enter a title and message.');
+  }
+  if (Date.parse(notice.expiresAt) <= Date.parse(notice.startsAt)) {
+    throw new Error('Expiration must follow publication start.');
+  }
+  Object.assign(notice, parseAnnouncementLink(notice));
+  return notice;
+}
+function renderPreview() {
+  $('preview').replaceChildren(banner(readEditor(false)));
+}
+$('load').addEventListener('click', loadCurrent);
+$('environment').addEventListener('input', refreshExport);
+$('current').addEventListener('input', () => {
+  if (base) {
+    say('import-status', inputMatches() ? `Loaded revision ${base.revision}.` : 'Input changed; load the current feed to use it.');
+    render();
+  }
+});
+async function importFile() {
+  const file = $('file').files[0];
+  if (!file) return;
+  try {
+    if (file.size > 1024 * 1024) {
+      throw new Error('File is larger than 1 MiB.');
+    }
+    $('current').value = await file.text();
+    loadCurrent();
+  } catch (error) {
+    say('import-error', error.message);
+  } finally {
+    $('file').value = '';
+  }
+}
+$('file').addEventListener('change', importFile);
+$('add').addEventListener('click', () => openEditor(null));
+$('clear').addEventListener('click', () => {
+  if (window.confirm('Clear all emergency announcements in the proposed snapshot? Nothing will be published.')) {
+    proposed = [];
+    render();
+  }
+});
+$('reset').addEventListener('click', () => {
+  if (window.confirm('Discard all proposed changes?')) {
+    proposed = structuredClone(base.announcements);
+    render();
+  }
+});
+$('cancel').addEventListener('click', () => {
+  if (window.confirm('Discard this announcement edit?')) {
+    closeEditor();
+    render();
+    $('add').focus();
+  }
+});
+$('editor').addEventListener('input', renderPreview);
+document.querySelectorAll('[data-duration]').forEach(button => button.addEventListener('click', () => setWindow(Number(button.dataset.duration))));
+$('editor').addEventListener('submit', event => {
+  event.preventDefault();
+  say('editor-error', '');
+  try {
+    if (!inputMatches()) {
+      throw new Error('Current JSON input changed. Reload the current feed before applying an edit.');
+    }
+    const notice = readEditor(true);
+    const list = structuredClone(proposed);
+    if (editing === null) {
+      list.push(notice);
+    } else {
+      list[editing] = notice;
+    }
+    proposed = parseEmergencyFeed({schemaVersion: 1, revision: base.revision + 1, announcements: list}).announcements;
+    closeEditor();
+    render();
+    $('add').focus();
+  } catch (error) {
+    say('editor-error', error.message);
+  }
+});
+$('copy').addEventListener('click', async () => {
+  if (!exported) return;
+  try {
+    await navigator.clipboard.writeText(exported);
+    say('copy-status', 'JSON copied. Not published.');
+  } catch (_) {
+    // Local files or workstation policy may disallow clipboard access. Offer manual copying instead.
+    $('output').focus();
+    $('output').select();
+    say('copy-status', 'Select Ctrl+C to copy the highlighted JSON.');
+  }
+});
+$('download').addEventListener('click', () => {
+  if (!exported) return;
+  const url = URL.createObjectURL(new Blob([exported], {type: 'application/json'}));
+  const anchor = element('a');
+  anchor.href = url;
+  anchor.download = 'announcements.json';
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  say('copy-status', 'JSON exported. Not published.');
+});
+window.addEventListener('beforeunload', event => {
+  if (editorOpen || changed()) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+});
+</script>
+</body>
+</html>
