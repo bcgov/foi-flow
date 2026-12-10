@@ -1,0 +1,40 @@
+// Keep the standalone, offline tool in sync with the actual FOI FLOW parser.
+// Run from any directory: node forms-flow-web/tools/verify-emergency-announcement-builder.cjs
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const read = file => fs.readFileSync(path.join(__dirname, file), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+const announcements = '../src/components/FOI/Announcements/';
+const adminUtils = read('../src/components/FOI/Admin/Announcements/announcementAdminUtils.js');
+const start = adminUtils.indexOf('export const PACIFIC_ZONE');
+const end = adminUtils.indexOf('export const lifecycle');
+assert(start >= 0 && end > start, 'Pacific time helper anchors changed; review the offline builder');
+const pacific = adminUtils.slice(start, end).replace(/export const isAnnouncementAdmin = \(userDetail\) => \{[\s\S]*?\n\};\n\n/, '');
+const expected = [read(announcements+'announcementUtils.js'), read(announcements+'announcementLink.js'), read(announcements+'emergencyAnnouncementFeed.js'), pacific]
+  .join('\n').replace(/^import\s+[\s\S]*?;\n/gm,'').replace(/\bexport const\b/g,'const');
+const normalize = s => s.split('\n').map(line => line.trimEnd()).filter(line => line.trim()).join('\n');
+const html = read('emergency-announcement-editor.html');
+const begin = '/* BEGIN SHARED ANNOUNCEMENT VALIDATION */';
+const finish = '/* END SHARED ANNOUNCEMENT VALIDATION */';
+assert.equal(html.split(begin).length, 2, 'Missing or duplicate builder validation start marker');
+assert.equal(html.split(finish).length, 2, 'Missing or duplicate builder validation end marker');
+const actual = html.split(begin)[1].split(finish)[0];
+assert.equal(normalize(actual), normalize(expected), 'Offline builder validator differs from application source; regenerate and review');
+console.log('PASS: Offline builder matches current application validators and Pacific time conversion.');
+const contract = vm.runInNewContext(actual+'\n({parseEmergencyFeed, acceptEmergencySnapshot, parsePacificInput})', {URL});
+const notice = {id:'one',title:'Test disruption',message:'Save your work.',severity:'critical',startsAt:'2026-12-10T20:00:00Z',expiresAt:'2026-12-10T22:00:00Z',linkText:'Details',linkUrl:'https://example.com'};
+const feed = (revision, announcements=[notice]) => ({schemaVersion:1, revision, announcements});
+const current = contract.acceptEmergencySnapshot(null, feed(15));
+assert.equal(current.announcements[0].linkUrl, notice.linkUrl);
+assert.equal(contract.acceptEmergencySnapshot(current, feed(16, [])).announcements.length, 0);
+assert.throws(() => contract.acceptEmergencySnapshot(current, feed(14)));
+assert.throws(() => contract.acceptEmergencySnapshot(current, feed(15, [{...notice,title:'Changed'}])));
+assert.throws(() => contract.parseEmergencyFeed(feed(16, [notice, notice])));
+assert.throws(() => contract.parseEmergencyFeed(feed(16, [{...notice,linkUrl:'javascript:alert(1)'}])));
+assert.throws(() => contract.parseEmergencyFeed(feed(16, [{...notice,expiresAt:notice.startsAt}])));
+assert.throws(() => contract.parseEmergencyFeed(feed(Number.MAX_SAFE_INTEGER+1)));
+assert.equal(contract.parsePacificInput('2024-07-15T09:30'), '2024-07-15T16:30:00.000Z');
+assert.throws(() => contract.parsePacificInput('2024-03-10T02:30'));
+assert.throws(() => contract.parsePacificInput('2024-11-03T01:30'));
+console.log('PASS: Offline builder contract checks (revision, links, duplicate IDs and time conversion).');

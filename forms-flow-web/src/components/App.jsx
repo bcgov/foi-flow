@@ -13,7 +13,7 @@ import FOIBaseRouting from "./FOI/FOIBaseRouting"
 const App = React.memo((props) => {
     const { store, history } = props;
     return (
-      <div>
+      <div className="foi-announcement-shell">
         <Helmet>
           {KEYCLOAK_URL?<link rel="preconnect" href={KEYCLOAK_URL} />:null}
         </Helmet>

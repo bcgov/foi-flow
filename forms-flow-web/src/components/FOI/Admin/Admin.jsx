@@ -13,6 +13,8 @@ import { isFoiAdmin } from "../../../helper/FOI/helper";
 import { toast } from "react-toastify";
 import "./admin.scss";
 import Loading from "../../../containers/Loading";
+import { announcementFeatureEnabled } from "../../../constants/FOI/announcementConfig";
+import { isAnnouncementAdmin } from "./Announcements/announcementAdminUtils";
 
 const Admin = ({ userDetail }) => {
 
@@ -105,6 +107,19 @@ const Admin = ({ userDetail }) => {
               Refresh Cache
             </button>
           </Grid>
+          {announcementFeatureEnabled && isAnnouncementAdmin(userDetail) && (
+            <Grid item xs={12} sm={6} md={4} lg={3} sx={{ m: 1 }}>
+              <Card>
+                <CardActionArea onClick={() => dispatch(push("/foi/admin/announcements"))}>
+                  <CardContent>
+                    <Typography variant="h5" component="h2">
+                      Service Announcements
+                    </Typography>
+                  </CardContent>
+                </CardActionArea>
+              </Card>
+            </Grid>
+          )}
           <Grid item xs={12} sm={6} md={4} lg={3} sx={{ m: 1 }}>
             <Card>
               <CardActionArea>

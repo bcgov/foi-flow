@@ -13,6 +13,8 @@ import MinistryReview from "./FOIRequest/MinistryReview/MinistryReview";
 import { isMinistryLogin } from '../../helper/FOI/helper';
 import UnAuthorized from "./UnAuthorized";
 import Admin from "./Admin";
+import AnnouncementAdmin from "./Admin/Announcements/AnnouncementAdmin";
+import { announcementFeatureEnabled } from "../../constants/FOI/announcementConfig";
 import Divisions from "./Admin/Divisions";
 import ApplicantProfileModal from "./FOIRequest/ApplicantProfile/ApplicantProfileModal";
 
@@ -84,7 +86,12 @@ const FOIAuthenticateRouting = React.memo((props) => {
               <Route path="/foi/admin/divisions">
                 <Divisions userDetail={userDetail} />
               </Route>
-              <Route path="/foi/admin">
+              {announcementFeatureEnabled && (
+                <Route exact path="/foi/admin/announcements">
+                  <AnnouncementAdmin userDetail={userDetail} />
+                </Route>
+              )}
+              <Route exact path="/foi/admin">
                 <Admin userDetail={userDetail} />
               </Route>
               <Route exact path={["/foi", "/foi/dashboard/"]}>

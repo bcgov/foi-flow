@@ -1,0 +1,127 @@
+.foi-announcements {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: inherit;
+}
+
+.foi-announcement {
+  --announcement-accent: #38598a;
+
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 20px;
+  border-left: 4px solid var(--announcement-accent);
+  color: #313132;
+  box-sizing: border-box;
+}
+
+.foi-announcement--info {
+  --announcement-accent: #38598a;
+  background-color: #e8f1fa;
+}
+
+.foi-announcement--warning {
+  --announcement-accent: #785600;
+  background-color: #fff5d1;
+}
+
+.foi-announcement--critical {
+  --announcement-accent: #a12622;
+  background-color: #fbeaea;
+}
+
+.foi-announcement--success {
+  --announcement-accent: #2e6b37;
+  background-color: #e9f4e9;
+}
+
+.foi-announcement__icon {
+  color: var(--announcement-accent);
+  flex-shrink: 0;
+  font-size: 22px !important;
+}
+
+.foi-announcement__content {
+  flex: 1;
+  min-width: 0;
+}
+
+.foi-announcement__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  row-gap: 2px;
+  line-height: 1.4;
+}
+
+.foi-announcement__severity {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--announcement-accent);
+}
+
+.foi-announcement__title {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.foi-announcement__message {
+  margin: 3px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.foi-announcements__additional {
+  background-color: #f5f5f5;
+  border-bottom: 1px solid #d6d6d6;
+
+  summary {
+    cursor: pointer;
+    padding: 6px 20px;
+    font-size: 13px;
+    color: #38598a;
+    font-weight: 600;
+  }
+
+  summary:hover {
+    background-color: #ebebeb;
+  }
+
+  summary:focus-visible {
+    outline: 2px solid #38598a;
+    outline-offset: -2px;
+  }
+}
+
+@media (max-width: 600px) {
+  .foi-announcement {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .foi-announcements__additional summary {
+    padding: 6px 12px;
+  }
+}
+
+.foi-announcement__link {
+  display: inline-block;
+  margin-top: 4px;
+  color: #244b76;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+.foi-announcement__link:focus-visible { outline: 2px solid #38598a; outline-offset: 2px; }
+
+.foi-announcement__updated {
+  margin: 3px 0 0;
+  color: #505050;
+  font-size: 12px;
+  line-height: 1.4;
+}
