@@ -197,7 +197,7 @@ export const DocEditor = ({
             container.documentEditor.selection.cellFormat.preferredWidth = 105;
             container.documentEditor.selection.characterFormat.bold = true;
             container.documentEditor.selection.paragraphFormat.textAlignment = 'Left';
-            container.documentEditor.editor.insertText("Ministry of Citizens' Services");
+            container.documentEditor.editor.insertText("Ministry of Citizens' Services and Technology");
             container.documentEditor.selection.characterFormat.bold = false;
 
             container.documentEditor.selection.moveNextPosition();
