@@ -17,9 +17,9 @@ depends_on = None
 
 
 def upgrade():
-    op.execute("""INSERT INTO public."SubjectCodes" (name, description, isaxissubjectcode, isactive) VALUES ("SOGI", "Student Loan Pause", true, true);""")
-    op.execute("""INSERT INTO public."SubjectCodes" (name, description, isaxissubjectcode, isactive) VALUES ("RTO", "Return to Office", true, true);""")
+    op.execute("""INSERT INTO public."SubjectCodes" (name, description, isaxissubjectcode, isactive) VALUES ('SOGI', 'Student Loan Pause', true, true);""")
+    op.execute("""INSERT INTO public."SubjectCodes" (name, description, isaxissubjectcode, isactive) VALUES ('RTO', 'Return to Office', true, true);""")
 
 def downgrade():
-    op.execute("""DELETE FROM public."SubjectCodes" WHERE name = "RTO";""")
-    op.execute("""DELETE FROM public."SubjectCodes" WHERE name = "SOGI";""")
+    op.execute("""DELETE FROM public."SubjectCodes" WHERE name = 'RTO';""")
+    op.execute("""DELETE FROM public."SubjectCodes" WHERE name = 'SOGI';""")
