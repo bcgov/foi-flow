@@ -1,7 +1,7 @@
 """Add three new Subject Codes (RTO, SOGI, Studen Loan Pause)
 
 Revision ID: 152ac595076c
-Revises: 8c62d7b055e1
+Revises: e4a8b2c71d60
 Create Date: 2026-12-15 18:30:39.184239
 
 """
