@@ -365,7 +365,8 @@ const FOIRequestHeader = React.memo(
               <Grid container columns={16}>
                 <Grid>
                   <div>
-                    {window.location.href.indexOf(FOI_COMPONENT_CONSTANTS.ADDREQUEST) ===
+                    {!isHistoricalRequest &&
+                      window.location.href.indexOf(FOI_COMPONENT_CONSTANTS.ADDREQUEST) ===
                       -1 && (
                         <Watcher
                           watcherFullList={watcherList}
