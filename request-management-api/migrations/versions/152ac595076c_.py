@@ -1,4 +1,4 @@
-"""Add two new Subject Codes (RTO, SOGI)
+"""Add three new Subject Codes (RTO, SOGI, Studen Loan Pause)
 
 Revision ID: 152ac595076c
 Revises: 8c62d7b055e1
@@ -17,9 +17,11 @@ depends_on = None
 
 
 def upgrade():
-    op.execute("""INSERT INTO public."SubjectCodes" (name, description, isaxissubjectcode, isactive) VALUES ('SOGI', 'Student Loan Pause', true, true);""")
-    op.execute("""INSERT INTO public."SubjectCodes" (name, description, isaxissubjectcode, isactive) VALUES ('RTO', 'Return to Office', true, true);""")
+    op.execute("""INSERT INTO public."SubjectCodes" (name, description, isaxissubjectcode, isactive) VALUES ('SOGI', 'SOGI', true, true);""")
+    op.execute("""INSERT INTO public."SubjectCodes" (name, description, isaxissubjectcode, isactive) VALUES ('Student Loan Pause', 'Student Loan Pause', true, true);""")
+    op.execute("""INSERT INTO public."SubjectCodes" (name, description, isaxissubjectcode, isactive) VALUES ('RTO (Return to Office)', 'Return to Office', true, true);""")
 
 def downgrade():
-    op.execute("""DELETE FROM public."SubjectCodes" WHERE name = 'RTO';""")
+    op.execute("""DELETE FROM public."SubjectCodes" WHERE name = 'RTO (Return to Office)';""")
+    op.execute("""DELETE FROM public."SubjectCodes" WHERE name = 'Student Loan Pause';""")
     op.execute("""DELETE FROM public."SubjectCodes" WHERE name = 'SOGI';""")
