@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueueViewSetting } from "./useQueueViewSetting";
 import { useScopedQueueEdit } from "./useScopedQueueEdit";
 import {
   normalizeColumnLayout, getColumnLayoutOverrides, columnLayoutsEqual,
@@ -8,7 +9,7 @@ import {
   getSavedRequestQueueColumnLayout,
   isRequestQueueColumnLayoutKey,
   reloadUserPreferences,
-  saveRequestQueueColumnLayout,
+  saveRequestQueueColumnLayout, saveQueueViewPreference,
   saveRequestQueuePageSize, isFilteredQueueLayoutKey, getSavedFilteredQueuePageSize, saveFilteredQueuePageSize
 } from "../../../apiManager/services/FOI/foiUserPreferenceServices";
 
@@ -148,6 +149,13 @@ export const useQueueColumnPreferences = ({
   // Page size remains usable locally during an outage. Make failed persistence
   // visible, and retry only the most recent requested size (not a stale PUT).
   const filtered = isFilteredQueueLayoutKey(queueKey);
+  const saveColumnFilters = useCallback(value =>
+    dispatch(saveQueueViewPreference(queueKey, "columnFilters", value)), [dispatch, queueKey]);
+  const saveNumericAlignment = useCallback(value =>
+    dispatch(saveQueueViewPreference(queueKey, "numericAlignment", value)), [dispatch, queueKey]);
+  const numericAlignment = useQueueViewSetting(scope, user,
+    saved?.numericAlignment === "right" ? "right" : "left",
+    canPersist && filtered ? saveNumericAlignment : undefined);
   const [activePageEdit, setPageEdit, getPageEdit] = useScopedQueueEdit(filtered ? scope : user, user);
   const savedPageSize = filtered && canPersist ? getSavedFilteredQueuePageSize(preferenceState, queueKey) : undefined;
   const pageSize = filtered && canPersist ? activePageEdit?.size ?? savedPageSize : legacyPageSize;
@@ -179,6 +187,9 @@ export const useQueueColumnPreferences = ({
   return {
     supported, canPersist, loading, loadError, retryLoad,
     columnLayout, columnVisibilityModel,
+    savedColumnFilters: filtered ? saved?.columnFilters : undefined,
+    saveColumnFilters: canPersist && filtered ? saveColumnFilters : undefined,
+    numericAlignment: filtered ? numericAlignment : undefined,
     handleColumnVisibilityChange, resizeColumn, resizeColumns, moveColumn, restoreDefaultColumns,
     isDefault: !Object.keys(getColumnLayoutOverrides(columns, columnLayout)).length &&
       !["visibility", "widths", "order"].some((key) => Object.keys(saved?.[key] || {}).length) && !activeEdit?.saving,

@@ -45,7 +45,7 @@ test("server queue surface preserves pagination, callbacks and a stable footer t
   expect(props.sortModel).toBe(sortModel);
   expect(props.components.Footer).toBe(queueGrid(makeWorkspace()).props.gridProps.components.Footer);
   const footer = props.components.Footer(props.componentsProps.footer);
-  expect(footer.key).toBe("20");
+  expect(footer.props.pageSize).toBe(props.pageSize);
   expect(footer.props).toMatchObject({ rowCount: 100, preserveSort: true, footerFor: "queue" });
 });
 

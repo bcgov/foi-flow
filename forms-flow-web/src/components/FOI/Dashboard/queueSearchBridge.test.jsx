@@ -80,6 +80,38 @@ test("blank and stale-account handoffs leave the store unchanged", () => {
   expect(openRequestIdSearch(store, { ...user, sub: "different-account" }, "EDU-2026-00001", true)).toBe(false);
   expect(store.getState()).toBe(before);
 });
+test("the ID button explains the queue text handoff and requires non-blank text", () => {
+  const store = makeStore();
+  const ui = render(<Provider store={store}><QueueSearchInput userDetail={user} /></Provider>);
+  const input = ui.getByRole("textbox", { name: "Search in Queue" });
+  const button = ui.getByRole("button", { name: "Advanced Search by Request ID" });
+  expect(button.disabled).toBe(true);
+  const help = ui.getByText(/Advanced Search uses the text in this box/);
+  expect(input.getAttribute("aria-describedby")).toBe(help.id);
+  expect(button.getAttribute("aria-describedby")).toBe(help.id);
+  expect(button.getAttribute("aria-keyshortcuts")).toBe("Control+Enter Meta+Enter");
+  fireEvent.change(input, { target: { value: "   " } });
+  expect(button.disabled).toBe(true);
+  fireEvent.keyDown(input, { key: "Enter", ctrlKey: true });
+  expect(store.getState().foiRequests.showAdvancedSearch).toBe(false);
+  fireEvent.change(input, { target: { value: " 2024-CTZ-1126 " } });
+  expect(button.disabled).toBe(false);
+  fireEvent.change(input, { target: { value: "" } });
+  expect(button.disabled).toBe(true);
+  ui.unmount();
+});
+test("Command+Enter transfers a trimmed partial ID without requiring a specific ID format", () => {
+  const store = makeStore();
+  const ui = render(<Provider store={store}><QueueSearchInput userDetail={user} /></Provider>);
+  const input = ui.getByRole("textbox", { name: "Search in Queue" });
+  fireEvent.change(input, { target: { value: " 1126 " } });
+  fireEvent.keyDown(input, { key: "Enter", metaKey: true });
+  expect(store.getState().foiRequests.foiAdvancedSearchParams).toMatchObject({
+    search: "idnumber", keywords: ["1126"]
+  });
+  expect(store.getState().foiRequests.showAdvancedSearch).toBe(true);
+  ui.unmount();
+});
 test("a pending typed ID is transferred immediately and the old debounce is cancelled", () => {
   jest.useFakeTimers();
   try {
@@ -88,7 +120,7 @@ test("a pending typed ID is transferred immediately and the old debounce is canc
     const input = ui.getByRole("textbox", { name: "Search in Queue" });
     fireEvent.change(input, { target: { value: "EDU-2026-00001" } });
     expect(store.getState().foiRequests.queueParams.keyword).toBeNull();
-    fireEvent.click(ui.getByRole("button", { name: "Search all by ID" }));
+    fireEvent.click(ui.getByRole("button", { name: "Advanced Search by Request ID" }));
     expect(store.getState().foiRequests.foiAdvancedSearchParams.keywords).toEqual(["EDU-2026-00001"]);
     expect(store.getState().foiRequests.showAdvancedSearch).toBe(true);
     const snapshot = store.getState();
