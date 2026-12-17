@@ -14,13 +14,13 @@ ENV PYTHONUNBUFFERED=1
 
 WORKDIR /app
 COPY requirements.txt /app/requirements.txt
-RUN python -m pip install --no-cache-dir --require-hashes -r requirements.txt
-COPY ./ /app
+# Wheels only, so no package runs setup code at install time. walrus is published only as a
+# source package, so it is the one exception. --require-hashes pins every file.
+RUN python -m pip install --no-cache-dir --require-hashes --only-binary :all: --no-binary walrus -r requirements.txt
+COPY common/ /app/common/
+COPY notification_api/ /app/notification_api/
+COPY config.py main.py rio.py entrypoint.sh /app/
 
-# Creates a non-root user and adds permission to access the /app folder
-# For more info, please refer to https://aka.ms/vscode-docker-python-configure-containers
-#RUN useradd appuser && chown -R appuser /app
-#USER appuser
-
-RUN chmod u+x /app/entrypoint.sh
+# Run as a non-root user. The worker writes no files. OpenShift replaces it with its own UID.
+USER 1001
 ENTRYPOINT ["/bin/sh", "/app/entrypoint.sh"]

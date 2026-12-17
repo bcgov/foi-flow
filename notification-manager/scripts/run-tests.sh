@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Build the service image and run tests/ inside it against throwaway PostgreSQL and Redis containers.
+# The image runs as a non-root user, so test packages go to a --user install under /tmp.
 # Set TEST_BASE_IMAGE to test an existing image instead of building one. Extra arguments go to pytest.
 set -euo pipefail
 service_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -31,7 +32,7 @@ docker run --rm --network "$project" \
     -e DATABASE_HOST="$project-postgres" -e DATABASE_PORT=5432 -e DATABASE_NAME=postgres \
     -e DATABASE_USERNAME=postgres -e DATABASE_PASSWORD=test-only \
     -e NOTIFICATION_REDIS_HOST="$project-redis" -e NOTIFICATION_REDIS_PORT=6379 \
-    -e NOTIFICATION_REDIS_PASSWORD=test-only \
+    -e NOTIFICATION_REDIS_PASSWORD=test-only -e HOME=/tmp \
     --entrypoint sh "$image" -c \
-    'python -V && python -m pip install -q --root-user-action=ignore --disable-pip-version-check --no-cache-dir ${0} && python -m pytest -p no:cacheprovider "$@"' \
+    'python -V && python -m pip install -q --user --disable-pip-version-check --no-cache-dir ${0} && python -m pytest -p no:cacheprovider "$@"' \
     "${TEST_REQUIREMENTS:--r requirements-test.txt}" tests "$@"
