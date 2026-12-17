@@ -1,0 +1,21 @@
+name: Notification Manager Python checks
+
+on:
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - notification-manager/**
+      - .github/workflows/notification-manager-python-checks.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build the image and run the regression tests in it
+        run: bash notification-manager/scripts/run-tests.sh
