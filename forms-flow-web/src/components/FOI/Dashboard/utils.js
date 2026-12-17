@@ -11,6 +11,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faFlag } from '@fortawesome/free-solid-svg-icons';
 import Tooltip, { tooltipClasses } from '@mui/material/Tooltip';
 import { styled } from '@mui/material/styles';
+import QueueHint, { QueueIdHint } from "./QueueHint";
 
 export const debounce = (func, wait) => {
   let timeout;
@@ -242,33 +243,33 @@ export const displayQueueFlagIcons = (params) => {
   let restricted = <span></span>
 
   if (params?.row?.isiaorestricted || params?.row?.isministryrestricted) {
-    restricted = <LightTooltip placement="top-end" title={
+    restricted = <QueueHint placement="top-end" title={
       <div style={{ whiteSpace: "pre-line" }}>
         Restricted
       </div>
     }>
       <span className="dashboard-flag-restricted"><FontAwesomeIcon icon={faFlag} size='2x' /></span>
-    </LightTooltip>
+    </QueueHint>
   } else {
     restricted = <span className="dashboard-flag-placeholder"><FontAwesomeIcon icon={faFlag} size='2x' /></span>
   }
 
   const oipcreview = params?.row?.isoipcreview ?
-    <LightTooltip placement="top-end" title={
+    <QueueHint placement="top-end" title={
       <div style={{ whiteSpace: "pre-line" }}>
         OIPC
       </div>
     }><span className="dashboard-flag-oipcreview"><FontAwesomeIcon icon={faFlag} size='2x' /></span>
-    </LightTooltip> :
+    </QueueHint> :
     <span className="dashboard-flag-placeholder"><FontAwesomeIcon icon={faFlag} size='2x' /></span>
 
   const phasedrelease = params?.row?.isphasedrelease ?
-    <LightTooltip placement="top-end" title={
+    <QueueHint placement="top-end" title={
       <div style={{ whiteSpace: "pre-line" }}>
         Phased Release
       </div>
     }><span className="dashboard-flag-phasedrelease"><FontAwesomeIcon icon={faFlag} size='2x' /></span>
-    </LightTooltip> :
+    </QueueHint> :
     <span className="dashboard-flag-placeholder"><FontAwesomeIcon icon={faFlag} size='2x' /></span>
 
   return <div>
@@ -296,21 +297,10 @@ export const LightTooltip = styled(({ className, ...props }) => (
   },
 }));
 
-export const cellTooltipRender = (params) => {
-  let description = params.row.description;
-  if (params.row.fromdate && params.row.todate) {
-    description += "\n(" + (new Date(params.row.fromdate)).toLocaleDateString() + " to " + (new Date(params.row.todate)).toLocaleDateString() + ")"
-  }
-  let idNumber = getIDNumber(params);
-
-  return <LightTooltip placement="bottom-start" title={
-    <div style={{ whiteSpace: "pre-line" }}>
-      {description}
-    </div>
-  }>
-    <span className="table-cell-truncate">{idNumber}</span>
-  </LightTooltip>
-};
+export const cellTooltipRender = (params) => (
+  <QueueIdHint key={params.id} idNumber={getIDNumber(params)} cellFocused={params.hasFocus}
+    description={params.row.description} from={params.row.fromdate} to={params.row.todate} />
+);
 
 export const selectedMinTooltipRender = (params) => {
   try {
@@ -327,13 +317,12 @@ export const selectedMinTooltipRender = (params) => {
         selectedMinistries.push(ministry.iaocode || ministry.code)
       }
     }
-    return <LightTooltip placement="bottom-start" title={
-      <div style={{ whiteSpace: "pre-line" }}>
-        {selectedMinistries.join(", ")}
-      </div>
-    }>
-      <span className="table-cell-truncate">{firstMinistry + (count > 1 ? ` (${count})` : "")}</span>
-    </LightTooltip>
+    const ministries = selectedMinistries.join(", ");
+    const label = firstMinistry + (count > 1 ? ` (${count})` : "");
+    return <QueueHint key={params.id} cellFocused={params.hasFocus} title={ministries || label}
+      onlyIfClipped={!ministries || ministries === label}>
+      <span className="table-cell-truncate">{label}</span>
+    </QueueHint>
   } catch {
     return <span className="table-cell-truncate">None</span>;
   }
@@ -356,9 +345,9 @@ export const pagecountcellTooltipRender = (params) => {
     }
   }
   return toolTipText ? (
-    <LightTooltip placement="bottom-start" title={<div style={{ whiteSpace: "pre-line" }}>{toolTipText}</div>}>
+    <QueueHint key={params.id} cellFocused={params.hasFocus} title={toolTipText.trim()}>
       <span className="table-cell-truncate">{requestpagecount}</span>
-    </LightTooltip>
+    </QueueHint>
   ) : null;
 };
 
@@ -369,9 +358,9 @@ export const eventCellTooltipRender = (params) => {
     const truncatedNotification = notification?.length > 25 ? notification?.slice(0, 25) + '...' : notification;
 
     return (
-      <LightTooltip placement="bottom-start" title={<div style={{ whiteSpace: 'pre-line' }}>{notification}</div>}>
+      <QueueHint key={params.id} cellFocused={params.hasFocus} title={notification}>
         <span className="table-cell-truncate">{truncatedNotification}</span>
-      </LightTooltip>
+      </QueueHint>
     );
   }
 };

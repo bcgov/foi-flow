@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo } from "react";
+import { batch } from "react-redux";
 import { push } from "connected-react-router";
 import { setQueueFilter, setQueueParams } from "../../../actions/FOI/foiRequestActions";
 import { saveRequestQueuePageSize } from "../../../apiManager/services/FOI/foiUserPreferenceServices";
@@ -49,8 +50,10 @@ export const useRequestQueuePaging = ({ workspace, queueParams, rowsState, reque
   }, [pageSizeReady, dispatch, queueParams, rowsState, pageSize]);
   const requestFilterChange = useCallback(filter => {
     if (filter === requestFilter) return;
-    dispatch(setQueueParams({ ...queueParams, rowsState: { ...rowsState, page: 0 } }));
-    dispatch(setQueueFilter(filter));
+    batch(() => {
+      dispatch(setQueueParams({ ...queueParams, rowsState: { ...rowsState, page: 0 } }));
+      dispatch(setQueueFilter(filter));
+    });
   }, [requestFilter, dispatch, queueParams, rowsState]);
   const changeSort = sortPreferences.changeSort;
   const handleSortChange = useCallback(model => {
@@ -63,10 +66,11 @@ export const useRequestQueuePaging = ({ workspace, queueParams, rowsState, reque
     dispatch(setQueueParams({ ...queueParams, rowsState: { ...rowsState, page: newPage } }));
   }, [dispatch, queueParams, rowsState]);
   const handlePageSizeChange = useCallback(newPageSize => {
-    if (Number(newPageSize) === pageSize) return;
+    const size = Number(newPageSize);
+    if (size === pageSize || ![10, 20, 50, 100].includes(size)) return;
     if (supported) persistPageSize(newPageSize);
     else dispatch(saveRequestQueuePageSize(newPageSize));
-    dispatch(setQueueParams({ ...queueParams, rowsState: { ...rowsState, page: 0, pageSize: Number(newPageSize) } }));
+    dispatch(setQueueParams({ ...queueParams, rowsState: { ...rowsState, page: 0, pageSize: size } }));
   }, [dispatch, queueParams, rowsState, supported, persistPageSize, pageSize]);
   const gridSortModel = useMemo(() => supported ? sortModel : [sortModel[0]], [supported, sortModel]);
   return { pageSize, page, pageSizeReady, requestFilterChange, handleSortChange, handlePageChange, handlePageSizeChange, gridSortModel };

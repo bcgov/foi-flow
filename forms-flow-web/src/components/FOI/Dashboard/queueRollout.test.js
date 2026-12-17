@@ -1,3 +1,5 @@
+import { getTableInfo } from "./IAO/columns";
+import { additionalQueueColumns } from "./additionalQueueColumns";
 import { ministryQueueColumns, updateMinistrySortModel } from "./Ministry/queueColumns";
 import { getIAOEventQueueTableInfo, getMinistryEventQueueTableInfo, eventQueueLayoutKey, hasEventDateFilter, renderEventContent } from "./EventQueueSearch/EventQueueColumns";
 import { normalizeColumnLayout, getDefaultColumnVisibility, getLayoutColumnDefinitions } from "./columnPreferences";
@@ -7,11 +9,11 @@ import { buildQueueColumnLayoutPreferenceDocument, buildQueueSortPreferenceDocum
 jest.mock("../../../apiManager/httpRequestHandler", () => ({ httpGETRequest: jest.fn(), httpPUTRequest: jest.fn() }));
 jest.mock("../../../apiManager/endpoints", () => ({}));
 
-const fields = columns => columns.map(c => c.field);
+const fields = columns => columns.filter(c => !c.hideByDefault).map(c => c.field);
 
 test("Ministry catalog retains its eight visible fields and required flags/ID", () => {
   expect(fields(ministryQueueColumns)).toEqual(["flags", "axisRequestId", "applicantcategory", "requestType", "currentState", "ministryAssignedToFormatted", "CFRDueDateValue", "DueDateValue"]);
-  expect(Object.values(getDefaultColumnVisibility(ministryQueueColumns)).every(Boolean)).toBe(true);
+  expect(getDefaultColumnVisibility(ministryQueueColumns)).toMatchObject({ receivedDate: false, DaysLeftValue: false });
   const normalized = normalizeColumnLayout(ministryQueueColumns, { visibility: { flags: false, axisRequestId: false, cfrduedate: true } });
   expect(normalized.visibility.flags).toBe(true);
   expect(normalized.visibility.axisRequestId).toBe(true);
@@ -68,4 +70,33 @@ test.each([[ministryQueueColumns], [getIAOEventQueueTableInfo().columns], [getMi
   const layout = normalizeColumnLayout(columns);
   const definitions = getLayoutColumnDefinitions(columns, layout, null, 1241);
   expect(definitions.filter(c => layout.visibility[c.field]).reduce((sum, c) => sum + c.width, 0)).toBe(1241);
+});
+
+test.each(["Intake Team", "Central Team", "Flex Team"])("%s adds an optional LDD without changing saved layouts", group => {
+  const { columns } = getTableInfo([group]);
+  const ldd = columns.find(c => c.field === "DueDateValue");
+  expect(ldd).toMatchObject({ hideByDefault: true, sortable: false, filterable: false });
+  expect(ldd.valueGetter({ row: {} })).toBe("");
+  expect(ldd.valueGetter({ row: { currentState: "On Hold" } })).toBe("N/A");
+  expect(ldd.valueGetter({ row: { currentState: "Open", duedate: "2026-11-17" } })).toMatch(/NOV .*2026/);
+  const saved = { order: ["axisRequestId"], visibility: { axisRequestId: true } };
+  expect(normalizeColumnLayout(columns, saved).visibility.DueDateValue).toBe(false);
+  expect(normalizeColumnLayout(columns, { visibility: { DueDateValue: true } }).visibility.DueDateValue).toBe(true);
+  expect(getTableInfo(["OI Team"]).columns.find(c => c.field === "DueDateValue")).toBeUndefined();
+});
+
+test.each([getIAOEventQueueTableInfo(), getMinistryEventQueueTableInfo()])("event type uses the existing label only", catalog => {
+  const type = catalog.columns.find(c => c.field === "notificationType");
+  expect(type).toMatchObject({ hideByDefault: true, sortable: false });
+  expect(type.valueGetter({ row: { notificationType: "Reminder" } })).toBe("Reminder");
+  expect(type.valueGetter({ row: {} })).toBe("");
+});
+
+test("additional date columns handle absent values and respect closed requests", () => {
+  const [received, days] = additionalQueueColumns("ministry");
+  expect(received.valueGetter({ row: {} })).toBe("");
+  expect(days.valueGetter({ row: { currentState: "Closed", duedate: "2026-01-01" } })).toBeNull();
+  for (const key of ["iaoAdvancedOi", "iaoHistorical", "iaoKeyword", "unknown"]) {
+    expect(additionalQueueColumns(key)).toEqual([]);
+  }
 });

@@ -1,5 +1,7 @@
+import { additionalQueueColumns } from "../../additionalQueueColumns";
 import React, { useContext, useState } from "react";
 import { useSearchResultQuery } from "../../useSearchResultQuery";
+import { AdvancedResultsControls } from "../../AdvancedResults";
 import QueueSearchResultsGrid from "../../QueueSearchResultsGrid";
 import "../../dashboard.scss";
 import useStyles from "../../CustomStyle";
@@ -30,13 +32,9 @@ import { push } from "connected-react-router";
 import { CustomFooter } from "../../CustomFooter"
 import Link from "@mui/material/Link";
 
-import Stack from "@mui/material/Stack";
-import {
-  ClickableChip,
-} from "../../utils";
 import { setAdvancedSearchFilter } from "../../../../../actions/FOI/foiRequestActions";
 
-const DataGridAdvancedSearch = ({ userDetail }) => {
+const DataGridAdvancedSearch = ({ userDetail, resultsView }) => {
   const dispatch = useDispatch();
 
   const {
@@ -51,6 +49,7 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
     //historic search
     handleUpdateHistoricSearchFilter,
     searchHistoricalSearchResults,
+    queryHistoricalData,
     searchHistoricalDataLoading,
     setHistoricalSearchLoading,
     historicSearchParams,
@@ -596,7 +595,7 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
       field: "closereason", headerName: "CLOSE REASON", headerAlign: "left",
       renderCell: hyperlinkRenderCell, cellClassName: "foi-advanced-search-result-cell", flex: 1,
       hideByDefault: !searchResults?.data?.some(row => row.currentState === "Closed")
-    }] };
+    }, ...additionalQueueColumns(tableInfo.queueKey, hyperlinkRenderCell)] };
   };
   const tableInfo = getTableInfo(user.groups);
 
@@ -646,37 +645,17 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
   }
 
   if (!queryData) return null;
+  const resultControls = <AdvancedResultsControls view={resultsView}
+    query={foiadvsearchfilter === "foimod" ? queryData : queryHistoricalData}
+    count={searchLoading ? null : searchResults?.meta?.total}
+    historicalCount={searchHistoricalDataLoading ? null : searchHistoricalSearchResults?.count}
+    source={foiadvsearchfilter} onSourceChange={advancedFilterChange} />;
   return (
       <>
-        <Grid item xs={12} className="foi-queue-search-controls">
-          <h4 className="foi-request-queue-text">Search Results</h4>
-        </Grid>
-        <Grid item xs={12}>
-          <Stack direction="row" sx={{ overflowX: "hidden" }} spacing={1}>
-            <ClickableChip
-              id="advancedsearchresults"
-              key={`foimod`}
-              label={"FOI MOD"}
-              color="primary"
-              size="small"
-              onClick={() => advancedFilterChange("foimod")}
-              clicked={foiadvsearchfilter === "foimod"}
-            />
-            <ClickableChip
-              id="historicalsearchresults"
-              key={`historicalsearchresults`}
-              label={"Historical AXIS Results"}
-              color="primary"
-              size="small"
-              onClick={() => advancedFilterChange("historicalsearchresults")}
-              clicked={foiadvsearchfilter === "historicalsearchresults"}
-            />
-          </Stack>
-        </Grid>
           {(foiadvsearchfilter === "foimod") ?
             // FOI MOD Search results
             <QueueSearchResultsGrid key={tableInfo.queueKey} queueKey={tableInfo.queueKey} userDetail={userDetail}
-              workspaceSummary="FOI MOD search results" workspaceClassName={classes.root}
+              resultsView={resultsView} resultControls={resultControls} workspaceClassName={classes.root}
               className="foi-data-grid"
               getRowId={(row) => `${row.idNumber}-${row.id}`}
               rows={searchResults?.data || []}
@@ -694,7 +673,7 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
               }}
               onPageChange={(newPage) => setRowsState((prev) => ({ ...prev, page: newPage }))}
               onPageSizeChange={(newpageSize) =>
-                setRowsState((prev) => ({ ...prev, pageSize: newpageSize }))
+                setRowsState((prev) => ({ ...prev, page: 0, pageSize: Number(newpageSize) }))
               }
               components={{
                 Footer: () => <CustomFooter rowCount={searchResults?.meta?.total || 0} defaultSortModel={tableInfo.sort} footerFor={"advancedsearch"}></CustomFooter>
@@ -720,7 +699,7 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
             /> :
             // Historical Search results
             <QueueSearchResultsGrid key="iaoHistorical" queueKey="iaoHistorical" userDetail={userDetail}
-              workspaceSummary="Historical AXIS search results" workspaceClassName={classes.root}
+              resultsView={resultsView} resultControls={resultControls} workspaceClassName={classes.root}
               className="foi-data-grid"
               getRowId={(row) => row.axisrequestid}
               rows={searchHistoricalSearchResults?.results || []}
@@ -738,7 +717,7 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
               }}
               onPageChange={(newPage) => sethistoricRowsState((prev) => ({ ...prev, page: newPage }))}
               onPageSizeChange={(newpageSize) =>
-                sethistoricRowsState((prev) => ({ ...prev, pageSize: newpageSize }))
+                sethistoricRowsState((prev) => ({ ...prev, page: 0, pageSize: Number(newpageSize) }))
               }
               components={{
                 Footer: () => <CustomFooter rowCount={searchHistoricalSearchResults?.count || 0} defaultSortModel={defaultHistoricalResultsTableInfo.sort} footerFor={"advancedsearch"}></CustomFooter>

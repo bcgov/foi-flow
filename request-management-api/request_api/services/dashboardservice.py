@@ -102,8 +102,8 @@ class dashboardservice:
             'todate':todate,
         }
 
-    def getrequestqueuepagination(self, groups=None, page=1, size=10, sortingitems=[], sortingorders=[], filterfields=[], keyword=None, additionalfilter='All', userid=None):        
-        requests = FOIRawRequest.getrequestspagination(groups, page, size, sortingitems, sortingorders, filterfields, keyword, additionalfilter, userid, AuthHelper.isiaorestrictedfilemanager(), AuthHelper.getusertype())
+    def getrequestqueuepagination(self, groups=None, page=1, size=10, sortingitems=[], sortingorders=[], filterfields=[], keyword=None, additionalfilter='All', userid=None, column_filters=None):
+        requests = FOIRawRequest.getrequestspagination(groups, page, size, sortingitems, sortingorders, filterfields, keyword, additionalfilter, userid, AuthHelper.isiaorestrictedfilemanager(), AuthHelper.getusertype(), column_filters=column_filters)
         requestqueue = []           
 
         # Check if user is in OI Team
@@ -154,6 +154,7 @@ class dashboardservice:
             'page': requests.page,
             'pages': requests.pages,
             'total': requests.total,
+            'queueColumnFilters': not bool(is_oi_team),
             'prev_num': requests.prev_num,
             'next_num': requests.next_num,
             'has_next': requests.has_next,
@@ -162,8 +163,8 @@ class dashboardservice:
 
         return jsonify({'data': requestqueue, 'meta': meta})
 
-    def getministryrequestqueuepagination (self, groups=None, page=1, size=10, sortingitems=[], sortingorders=[], filterfields=[], keyword=None, additionalfilter='All', userid=None):
-        requests = FOIMinistryRequest.getrequestspagination(groups, page, size, sortingitems, sortingorders, filterfields, keyword, additionalfilter, userid, AuthHelper.isiaorestrictedfilemanager(), AuthHelper.isministryrestrictedfilemanager())
+    def getministryrequestqueuepagination (self, groups=None, page=1, size=10, sortingitems=[], sortingorders=[], filterfields=[], keyword=None, additionalfilter='All', userid=None, column_filters=None):
+        requests = FOIMinistryRequest.getrequestspagination(groups, page, size, sortingitems, sortingorders, filterfields, keyword, additionalfilter, userid, AuthHelper.isiaorestrictedfilemanager(), AuthHelper.isministryrestrictedfilemanager(), column_filters=column_filters)
 
         requestqueue = []
         for request in requests.items:
@@ -198,6 +199,7 @@ class dashboardservice:
             'page': requests.page,
             'pages': requests.pages,
             'total': requests.total,
+            'queueColumnFilters': True,
             'prev_num': requests.prev_num,
             'next_num': requests.next_num,
             'has_next': requests.has_next,

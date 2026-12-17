@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo } from "react";
-import { ServerQueueGrid } from "../QueueGridSurface";
+import { useQueueColumnFilters } from "../QueueColumnFilters";
+import { getQueueHeading, ServerQueueGrid } from "../QueueGridSurface";
 import { requestRowId, ministryRequestUrl, useRequestQueueNavigation, useRequestQueuePaging } from "../useRequestQueueControls";
 import "../dashboard.scss";
 import useStyles from "../CustomStyle";
@@ -55,14 +56,16 @@ const Queue = ({ userDetail, tableInfo }) => {
     rows, rowsLoading: isLoading, columns, queueKey, queueFilter: requestFilter, legacyPageSize: rowsState?.pageSize, userDetail, defaultSortModel: tableInfo.sort, legacySortModel, dispatch
   });
   const { columnPreferences, supported, sortModel, workspaceExpanded } = workspace;
-  const filterLabel = {
-    myRequests: "My requests", All: "My team's requests",
-    watchingRequests: "Watching requests", unassignedRequests: "Unassigned requests"
-  }[requestFilter] || "Request queue";
-  const workspaceSummary = `${filterLabel}${workspaceExpanded && keyword ? " · Search active" : ""}`;
+  const workspaceSummary = getQueueHeading(requestFilter, { searchActive: workspaceExpanded && keyword });
   const rowCount = requestQueue?.meta?.total || 0;
   const { pageSize, page, pageSizeReady, requestFilterChange, handleSortChange, handlePageChange,
     handlePageSizeChange, gridSortModel } = useRequestQueuePaging({ workspace, queueParams, rowsState, requestFilter, dispatch });
+  const { columnFilters, filterControl } = useQueueColumnFilters({
+    enabled: supported && requestQueue?.meta?.queueColumnFilters === true &&
+      queueKey === "ministry",
+    account: userDetail?.sub ?? userDetail?.preferred_username, queueKey, requestFilter,
+    onPageChange: handlePageChange, preferences: columnPreferences
+  });
   const { renderReviewRequest, handleRowMouseDown, handleRowAuxClick } = useRequestQueueNavigation({ rows, dispatch, getRequestUrl: ministryRequestUrl });
   const getRowClassName = useCallback((params) => {
     const unassignedClass = params.row.assignedministryperson == null && "not-assigned";
@@ -81,10 +84,11 @@ const Queue = ({ userDetail, tableInfo }) => {
         filterFields,
         keyword,
         requestFilter,
-        userDetail.preferred_username
+        userDetail.preferred_username,
+        columnFilters
       )
     );
-  }, [dispatch, page, pageSize, pageSizeReady, sortModel, keyword, requestFilter, filterFields, userDetail.preferred_username, supported, columnPreferences.loading]);
+  }, [dispatch, page, pageSize, pageSizeReady, sortModel, keyword, requestFilter, filterFields, columnFilters, userDetail.preferred_username, supported, columnPreferences.loading]);
 
   if (requestQueue === null) {
     return (
@@ -164,7 +168,7 @@ const Queue = ({ userDetail, tableInfo }) => {
           </Grid>
         </Paper>
       </Grid>
-      <ServerQueueGrid workspace={workspace} columns={columns} workspaceSummary={workspaceSummary}
+      <ServerQueueGrid filterControl={filterControl} workspace={workspace} columns={columns} workspaceSummary={workspaceSummary}
         wrapperClassName={classes.root} rows={rows} getRowId={requestRowId} rowCount={rowCount}
         pageSize={pageSize} page={page} pageSizeReady={pageSizeReady}
         handlePageChange={handlePageChange} handlePageSizeChange={handlePageSizeChange}
