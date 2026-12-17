@@ -5,7 +5,9 @@ import clsx from "clsx";
 import QueueColumnSettings from "./QueueColumnSettings";
 import { CustomFooter } from "./CustomFooter";
 
-const QueueGridFooter = ({ pageSize, ...props }) => <CustomFooter key={pageSize} {...props} />;
+// Forward the controlled server value directly. Remounting a select before
+// MUI has updated its internal selector can capture the previous view's size.
+const QueueGridFooter = props => <CustomFooter {...props} />;
 const queueComponents = { Footer: QueueGridFooter };
 
 const viewportStyle = (flexWorkspace, virtualizeRows) => ({
@@ -14,16 +16,30 @@ const viewportStyle = (flexWorkspace, virtualizeRows) => ({
   ...(virtualizeRows && !flexWorkspace ? { height: "var(--foi-queue-viewport-height, clamp(320px, 55vh, 520px))" } : {})
 });
 
-const QueueLayoutSettings = ({ workspace, columns, sortModel, workspaceSummary }) => {
+const queueTitles = new Map([
+  ["myRequests", "My Requests"],
+  ["All", "My Team's Requests"],
+  ["watchingRequests", "Watching Requests"],
+  ["unassignedRequests", "Unassigned Requests"]
+]);
+
+export const getQueueHeading = (filter, { eventQueue = false, searchActive = false } = {}) => {
+  const title = queueTitles.get(filter);
+  const parts = eventQueue ? ["Event Queue", title] : [title || "Request Queue"];
+  if (searchActive) parts.push("Search active");
+  return parts.filter(Boolean).join(" · ");
+};
+
+const QueueLayoutSettings = ({ filterControl, workspace, columns, sortModel, workspaceSummary, searchResults }) => {
   if (!workspace.supported) return null;
   const { layoutScope, columnPreferences, sortPreferences, readability, layout,
     workspaceExpanded, flexWorkspace, toggleWorkspace } = workspace;
   return <Grid item xs={12}>
-    <QueueColumnSettings key={layoutScope} columns={columns} sortModel={sortModel}
+    <QueueColumnSettings key={layoutScope} filterControl={filterControl} columns={columns} sortModel={sortModel}
       preferences={columnPreferences} sortPreferences={sortPreferences}
       readability={readability} sizing={layout.sizing} resizeToWidth={layout.resizeToWidth}
       workspaceExpanded={workspaceExpanded} onToggleWorkspace={flexWorkspace ? toggleWorkspace : undefined}
-      workspaceSummary={workspaceSummary} />
+      workspaceSummary={workspaceSummary} summaryIsHeading={!searchResults} searchResults={searchResults} />
   </Grid>;
 };
 
@@ -34,7 +50,7 @@ const QueueLayoutOverlays = ({ layout }) => <>
 
 // A single presentation surface for request, event and search-result grids.
 // Their controllers still own queries, navigation, rows, sort and pagination.
-export const QueueGridSurface = ({ workspace, columns, settingsSortModel, workspaceSummary,
+export const QueueGridSurface = ({ filterControl, workspace, columns, settingsSortModel, workspaceSummary,
   wrapperClassName, searchResults = false, visibility, gridProps, onMouseDown, onAuxClick }) => {
   const { supported, layout, virtualizeRows, flexWorkspace, workspaceExpanded, viewportRef,
     readability, handleColumnVisibilityChange } = workspace;
@@ -43,7 +59,8 @@ export const QueueGridSurface = ({ workspace, columns, settingsSortModel, worksp
     onColumnVisibilityModelChange: handleColumnVisibilityChange } : {};
   const fitWidth = process.env.NODE_ENV === "development" && supported ? layout.viewportWidth || undefined : undefined;
   return <>
-    <QueueLayoutSettings workspace={workspace} columns={columns} sortModel={settingsSortModel} workspaceSummary={workspaceSummary} />
+    <QueueLayoutSettings filterControl={filterControl} workspace={workspace} columns={columns} sortModel={settingsSortModel}
+      workspaceSummary={workspaceSummary} searchResults={searchResults} />
     <Grid item xs={12} ref={viewportRef}
       className={clsx(wrapperClassName, supported && "foi-queue-layout", supported && searchResults && "foi-search-result-layout",
         virtualizeRows && "foi-queue-viewport", flexWorkspace && "foi-queue-flex", workspaceExpanded && "foi-queue-expanded")}
@@ -59,7 +76,7 @@ export const QueueGridSurface = ({ workspace, columns, settingsSortModel, worksp
   </>;
 };
 
-export const ServerQueueGrid = ({ workspace, columns, workspaceSummary, wrapperClassName,
+export const ServerQueueGrid = ({ filterControl, workspace, columns, workspaceSummary, wrapperClassName,
   rows, getRowId, rowCount, pageSize, page, pageSizeReady, handlePageChange, handlePageSizeChange,
   defaultSortModel, sortingOrder, gridSortModel, handleSortChange, getRowClassName, renderReviewRequest,
   loading, onMouseDown, onAuxClick }) => {
@@ -69,11 +86,11 @@ export const ServerQueueGrid = ({ workspace, columns, workspaceSummary, wrapperC
     pagination: true, paginationMode: "server", page: pageSizeReady ? page : 0,
     onPageChange: handlePageChange, onPageSizeChange: handlePageSizeChange,
     components: queueComponents,
-    componentsProps: { footer: { pageSize, rowCount, defaultSortModel, footerFor: "queue", preserveSort: workspace.supported } },
+    componentsProps: { footer: { pageSize, onRowsPerPageChange: handlePageSizeChange, rowCount, defaultSortModel, footerFor: "queue", preserveSort: workspace.supported } },
     sortingOrder, sortModel: gridSortModel, sortingMode: "server", onSortModelChange: handleSortChange,
     getRowClassName, onRowClick: renderReviewRequest, loading
   };
-  return <QueueGridSurface workspace={workspace} columns={columns} settingsSortModel={workspace.sortModel}
+  return <QueueGridSurface filterControl={filterControl} workspace={workspace} columns={columns} settingsSortModel={workspace.sortModel}
     workspaceSummary={workspaceSummary} wrapperClassName={wrapperClassName}
     visibility={workspace.columnVisibilityModel} gridProps={gridProps}
     onMouseDown={onMouseDown} onAuxClick={onAuxClick} />;

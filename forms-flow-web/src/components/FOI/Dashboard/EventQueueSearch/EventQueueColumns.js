@@ -1,3 +1,4 @@
+import { additionalQueueColumns } from "../additionalQueueColumns";
 import React from "react";
 import { getIDNumber, cellTooltipRender, LightTooltip } from "../utils";
 
@@ -59,8 +60,8 @@ export const renderEventContent = (params) => {
       // width: 300,
       flex: 1,
      renderCell: renderEventContent
-    }
-
+    },
+    ...additionalQueueColumns("iaoEvent"),
   ];
 
   const EventQueueMinistryColumns = [
@@ -109,8 +110,8 @@ export const renderEventContent = (params) => {
       // width: 300,
       flex: 1,
      renderCell: renderEventContent
-    }
-
+    },
+    ...additionalQueueColumns("ministryEvent"),
   ];
 
 const eventDefaultSort = [{ field: "createdat", sort: "desc" }];

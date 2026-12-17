@@ -1,0 +1,149 @@
+.foi-filter-summary {
+  position: relative;
+  flex: 1 1 210px;
+  display: flex;
+  // Keep the grid height stable while the next frame fits the chips.
+  flex-wrap: nowrap;
+  overflow: clip;
+  overflow-clip-margin: 3px; // Allow for the keyboard focus outline.
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+
+  .foi-filter-chip, .foi-filter-clear {
+    flex: none;
+    white-space: nowrap;
+  }
+  .foi-filter-chip[aria-hidden="true"] {
+    position: absolute;
+    inset-inline-start: 0;
+    visibility: hidden;
+    pointer-events: none;
+    width: max-content;
+  }
+  .foi-filter-sample::before { content: attr(data-label); }
+
+  .foi-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    color: #123e69;
+    background: #edf3fa;
+    border: 1px solid #dce6f1;
+    border-radius: 6px;
+    padding: 4px 9px !important;
+    min-height: 28px;
+    cursor: pointer;
+    &:hover { background: #dae9fa; }
+    &:focus-visible { outline: 2px solid #38598a; outline-offset: 1px; }
+    span { font-size: 18px; line-height: 1; }
+  }
+}
+
+.foi-filter-preview {
+  display: block;
+  & + .foi-filter-preview { margin-top: 8px !important; }
+  strong { color: #285585; }
+  [role="list"] {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+    gap: 4px 14px;
+    width: min(352px, calc(100vw - 64px));
+    margin-top: 6px !important;
+  }
+}
+
+// The popover is rendered outside the dashboard. Scope all spacing here.
+.foi-filter-panel.MuiPaper-root {
+  box-sizing: border-box;
+  width: min(530px, calc(100vw - 32px));
+  max-height: min(460px, calc(100vh - 40px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  margin-top: 4px !important;
+  border-radius: 10px;
+  border: 1px solid #d9e2ec;
+  box-shadow: 0 8px 26px rgba(15,40,67,.16);
+
+  .foi-filter-groups {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 14px;
+    min-height: 0;
+    padding: 10px 16px 14px !important;
+  }
+  .foi-filter-group {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    & + section {
+      border-left: 1px solid #d8e0e9;
+      padding-left: 14px !important;
+    }
+    input {
+      width: 100%;
+      min-height: 32px;
+      margin: 4px 0 8px !important;
+      padding: 5px 9px !important;
+      border-radius: 5px;
+      border: 1px solid #879bb3;
+      font-size: 14px;
+    }
+  }
+  .foi-filter-heading, .foi-filter-actions {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    color: #003366;
+    font-size: 15px;
+    gap: 4px;
+  }
+  .foi-filter-options {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 4px !important;
+    label {
+      display: flex;
+      margin: 0 !important;
+      min-height: 32px;
+      border-radius: 4px;
+      &.is-checked { background: #edf3fa; }
+      &:hover { background: #e4edf7; }
+      &:focus-within { box-shadow: inset 0 0 0 2px #38598a; }
+    }
+    .MuiTypography-root, [role="status"] { font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+    .MuiCheckbox-root { padding: 6px !important; }
+  }
+  .foi-filter-actions {
+    justify-content: flex-end;
+    gap: 6px;
+    padding: 9px 14px !important;
+    border-top: 1px solid #d8e0e9;
+    background: #f8fafc;
+    button:first-child { margin-right: auto !important; }
+    button { padding: 5px 9px !important; }
+  }
+  @media (max-width: 520px), (max-height: 380px) {
+    .foi-filter-groups { display: block; overflow-y: auto; }
+    .foi-filter-group + section {
+      padding: 10px 0 0 !important;
+      margin-top: 10px !important;
+      border-left: 0;
+      border-top: 1px solid #d8e0e9;
+    }
+    .foi-filter-options { overflow: visible; }
+    .foi-filter-actions { padding: 6px !important; gap: 2px; }
+    .foi-filter-actions button { min-width: 0; font-size: 12px; padding: 5px !important; }
+  }
+  @media (max-height: 260px) { display: block; overflow-y: auto; }
+}

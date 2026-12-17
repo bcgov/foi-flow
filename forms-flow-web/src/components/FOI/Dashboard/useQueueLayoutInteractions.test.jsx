@@ -77,7 +77,8 @@ test("drags the header itself, shows a ghost and commits once on drop without so
   const { preferences, sort } = mount();
   const header = screen.getByTestId("header-a");
   expect(header.querySelector("[data-queue-column-grip]")).toBeNull();
-  expect(header.querySelector("[title='A']")).toBeTruthy();
+  expect(header.querySelector(".foi-layout-title")).toHaveTextContent("A");
+  expect(header.querySelector("[title]")).toBeNull();
   pointer(header, "pointerdown", 250);
   pointer(window, "pointermove", 253);
   expect(screen.getByTestId("ghost").hidden).toBe(true);
