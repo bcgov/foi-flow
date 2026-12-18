@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-vtsDShszOSEaYY+nWDBMmBmIWK6sdON9dCzUkLqXzdk='; style-src 'sha256-HKNJjQ4A2mgW7FkzmUf82mXjKUvSTSbBU5/zyI2y+I8='; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-4Abw3n0NuXusbm4JTQhpKSDM+r83SFg2fxjwsmPE1Z8='; style-src 'sha256-HKNJjQ4A2mgW7FkzmUf82mXjKUvSTSbBU5/zyI2y+I8='; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>FOI FLOW | Emergency announcement builder</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f2f3f5;color:#313132;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}header{background:#003366;color:white;border-bottom:3px solid #fcba19;padding:18px 24px}header strong{font-size:18px}main{max-width:1000px;margin:24px auto;padding:0 16px 40px}h1{font-size:28px;line-height:1.25;margin:0 0 10px}h2{font-size:20px;margin:0 0 12px}h3{font-size:17px;margin:0 0 6px}p{margin:6px 0 12px}section{background:#fff;border:1px solid #cbd0d5;padding:20px;margin:16px 0}label,legend{font-weight:600}label{display:block;margin:12px 0 5px}input:not([type=radio]),textarea{display:block;width:100%;border:1px solid #73777c;border-radius:3px;background:#fff;color:inherit;padding:9px;font:inherit}textarea{resize:vertical;min-height:90px}textarea.json{font:13px/1.5 ui-monospace,Consolas,monospace;min-height:160px}button{font:inherit;font-weight:500;padding:8px 12px;border:1px solid #38598a;border-radius:4px;color:#38598a;background:white;cursor:pointer;min-height:40px}button.primary{background:#38598a;color:white;font-weight:600}button:disabled{opacity:.5;cursor:not-allowed}button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #38598a;outline-offset:2px}.actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:12px}.muted,small{font-size:14px;color:#505050}.callout{background:#e8f1fa;border-left:4px solid #38598a;padding:12px 16px;margin:16px 0}.warning{background:#fff5d1;border-left-color:#785600}.error{color:#a12622;font-weight:600;white-space:pre-wrap}.success{color:#2e6b37}.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}fieldset{border:0;padding:0;margin:14px 0;min-width:0}fieldset label{display:inline-flex;align-items:center;gap:6px;font-weight:500;margin:6px 12px 6px 0}.notice{border:1px solid #ddd;margin:10px 0;padding:12px;overflow-wrap:anywhere}.banner{padding:12px;border-left:4px solid;overflow-wrap:anywhere}.banner p{white-space:pre-wrap;margin:5px 0}.info{background:#e8f1fa;border-color:#38598a}.warning-severity{background:#fff5d1;border-color:#785600}.critical{background:#fbeaea;border-color:#a12622}.restored{background:#e9f4e9;border-color:#2e6b37}.preview-link{color:#244b76;text-decoration:underline}.status{font-weight:600}.revision{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px;background:#f1f4f7;margin:12px 0}.code{font-family:ui-monospace,Consolas,monospace;overflow-wrap:anywhere}details{margin-top:10px}summary{cursor:pointer;font-weight:600}[hidden]{display:none!important}@media(max-width:640px){.split{grid-template-columns:1fr}section{padding:14px}header{padding:14px}main{margin:14px auto}h1{font-size:24px}}
@@ -187,7 +187,7 @@ const isSafeAnnouncementUrl = (value) => {
   try {
     const url = new URL(value);
     return url.protocol === "https:" && !url.username && !url.password && url.hostname === host.toLowerCase();
-  } catch (_) {
+  } catch {
     // URL parsing can reject a malformed address. Fail closed without exposing its contents.
     return false;
   }
@@ -398,7 +398,7 @@ function readFeed(text) {
   const raw = JSON.parse(text);
   rejectUnknown(raw, ['schemaVersion', 'revision', 'announcements'], 'Feed');
   if (!Array.isArray(raw.announcements)) {
-    throw new Error('Announcements must be an array.');
+    throw new TypeError('Announcements must be an array.');
   }
   raw.announcements.forEach((n, i) => rejectUnknown(n, ['id', 'severity', 'title', 'message', 'startsAt', 'expiresAt', 'linkText', 'linkUrl'], `Notice ${i + 1}`));
   return parseEmergencyFeed(raw);
@@ -653,7 +653,7 @@ $('copy').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(exported);
     say('copy-status', 'JSON copied. Not published.');
-  } catch (_) {
+  } catch {
     // Local files or workstation policy may disallow clipboard access. Offer manual copying instead.
     $('output').focus();
     $('output').select();

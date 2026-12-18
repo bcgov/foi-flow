@@ -50,7 +50,7 @@ export default function AnnouncementDeliveryStatus({client, fetcher = (...args) 
       try {
         const notices = parseAdminFeed(await deadline(() => client.active(signal), 10000));
         if (!signal.aborted) setAdmin({ok: true, checkedAt: Date.now(), confirmedAt: Date.now(), count: notices.length});
-      } catch (_) {
+      } catch {
         // Report failure without exposing raw transport errors or credentials.
         if (!signal.aborted) setAdmin(previous => ({ok: false, checkedAt: Date.now(), confirmedAt: previous?.confirmedAt}));
       }
@@ -69,7 +69,7 @@ export default function AnnouncementDeliveryStatus({client, fetcher = (...args) 
         const accepted = acceptEmergencySnapshot(snapshot.current, payload);
         snapshot.current = accepted;
         setEmergency({ok: true, checkedAt: Date.now(), confirmedAt: accepted.confirmedAt, revision: accepted.revision, notices: getVisibleEmergencyAnnouncements(accepted)});
-      } catch (_) {
+      } catch {
         // An invalid/stale feed is an unavailable result, not a successful empty feed.
         if (!signal.aborted) setEmergency(previous => ({ok: false, checkedAt: Date.now(), confirmedAt: previous?.confirmedAt, revision: previous?.revision}));
       } finally {abort(); signal.removeEventListener("abort", abort);}

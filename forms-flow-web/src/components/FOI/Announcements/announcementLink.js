@@ -16,7 +16,7 @@ export const isSafeAnnouncementUrl = (value) => {
   try {
     const url = new URL(value);
     return url.protocol === "https:" && !url.username && !url.password && url.hostname === host.toLowerCase();
-  } catch (_) {
+  } catch {
     // URL parsing can reject a malformed address. Fail closed without exposing its contents.
     return false;
   }
