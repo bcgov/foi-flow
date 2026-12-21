@@ -16,6 +16,8 @@ import Fullscreen from "@mui/icons-material/Fullscreen";
 import FullscreenExit from "@mui/icons-material/FullscreenExit";
 import { isColumnHideable, normalizeColumnVisibility } from "./columnPreferences";
 import { QueueColumnLayoutControls } from "./QueueColumnLayoutControls";
+import QueueHint from "./QueueHint";
+import { hasNumericColumns } from "./queueCellPresentation";
 
 const panelId = "foi-queue-column-settings";
 const controlStyle = {
@@ -27,7 +29,7 @@ const labelFor = (column) => column.headerName || column.field;
 // Inline disclosure, intentionally outside the grid: expanding it never
 // overlays queue rows, and changes do not recreate the DataGrid.
 const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences, sizing, resizeToWidth, readability,
-  workspaceExpanded = false, onToggleWorkspace, workspaceSummary }) => {
+  workspaceExpanded = false, onToggleWorkspace, workspaceSummary, filterControl, summaryIsHeading = false, searchResults = false }) => {
   const [open, setOpen] = useState(false);
   const trigger = useRef(null);
   const heading = useRef(null);
@@ -37,6 +39,7 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
     saving, saved, saveError, retrySave, canUndoReset, undoReset,
     pageSizeSaving, pageSizeSaveError, retryPageSize
   } = preferences;
+  const alignment = preferences.numericAlignment;
   const model = normalizeColumnVisibility(columns, columnVisibilityModel);
   const count = columns.filter((column) => model[column.field]).length;
   const sortColumn = columns.find((column) => column.field === sortModel?.[0]?.field);
@@ -64,9 +67,19 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
   return (
     <Box sx={{ my: "8px" }}>
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: "8px" }}>
-        {workspaceSummary && <Typography variant="caption" sx={{ mr: "auto", color: "#38598A", fontWeight: 600 }}>
-          {workspaceSummary}
-        </Typography>}
+        {(workspaceSummary || filterControl) && (
+          <Box sx={{ mr: "auto", flex: "1 1 490px", minWidth: 0, maxWidth: "100%", display: "flex",
+            alignItems: "center", gap: "8px 12px", flexWrap: "wrap" }}>
+            {workspaceSummary && (
+              <Typography component={summaryIsHeading ? "h2" : "span"} variant={summaryIsHeading ? "subtitle1" : "caption"}
+                sx={{ color: "#38598A", fontWeight: 600,
+                  ...(summaryIsHeading && { fontSize: "18px", lineHeight: 1.3 }) }}>
+                {workspaceSummary}
+              </Typography>
+            )}
+            {filterControl}
+          </Box>
+        )}
         {hiddenSort && <Typography variant="caption" sx={{ color: "#555" }}>Sorted by hidden column: {labelFor(sortColumn)}</Typography>}
         {loading && <Typography role="status" variant="body2">Loading preferences…</Typography>}
         {!loading && loadError && (
@@ -110,19 +123,24 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
             <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Refresh />} onClick={retryPageSize}>Retry page size</Button>
           </>
         )}
-        {onToggleWorkspace && <Button variant="outlined" size="small" sx={controlStyle}
-          startIcon={workspaceExpanded ? <FullscreenExit /> : <Fullscreen />}
-          aria-label="Expanded queue workspace" aria-pressed={workspaceExpanded}
-          title={workspaceExpanded ? "Restore dashboard navigation and search" : "Maximize visible queue rows"}
-          onClick={onToggleWorkspace}>
-          {workspaceExpanded ? "Restore workspace" : "Expand queue"}
-        </Button>}
-        <Button ref={trigger} variant="outlined" size="small" sx={controlStyle}
-          startIcon={<ViewColumnOutlined />} endIcon={open ? <ExpandLess /> : <ExpandMore />}
-          aria-expanded={open} aria-controls={open ? panelId : undefined}
-          onClick={() => open ? close() : setOpen(true)}>
-          Columns ({count} of {columns.length})
-        </Button>
+        <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px", justifyContent: "flex-end" }}>
+          {onToggleWorkspace && (
+            <QueueHint title={workspaceExpanded ? "Restore dashboard navigation and search" : "Show more rows by hiding navigation and search"}>
+              <Button variant="outlined" size="small" sx={controlStyle}
+                startIcon={workspaceExpanded ? <FullscreenExit /> : <Fullscreen />}
+                aria-label={searchResults ? undefined : "Expanded queue workspace"} aria-pressed={workspaceExpanded}
+                onClick={onToggleWorkspace}>
+                {searchResults ? (workspaceExpanded ? "Restore view" : "Expand results") : (workspaceExpanded ? "Restore workspace" : "Expand queue")}
+              </Button>
+            </QueueHint>
+          )}
+          <Button ref={trigger} variant="outlined" size="small" sx={controlStyle}
+            startIcon={<ViewColumnOutlined />} endIcon={open ? <ExpandLess /> : <ExpandMore />}
+            aria-expanded={open} aria-controls={open ? panelId : undefined}
+            onClick={() => open ? close() : setOpen(true)}>
+            Columns ({count} of {columns.length})
+          </Button>
+        </Box>
       </Box>
       {open && (
         <Box id={panelId} className="foi-queue-column-settings-panel" component="section" aria-labelledby={`${panelId}-heading`}
@@ -174,6 +192,26 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
               Names and other descriptive text wrap; IDs, dates and numbers stay on one line.
             </Typography>
           </Box>}
+          {alignment && hasNumericColumns(columns) && (
+            <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px 16px", mt: "12px" }}>
+              <Typography variant="body2">Number alignment</Typography>
+              <Box role="group" aria-label="Number alignment" sx={{ display: "inline-flex", gap: "4px" }}>
+                {["left", "right"].map(side => {
+                  const selected = alignment.value === side;
+                  return <Button key={side} size="small" disableElevation disabled={!canPersist}
+                    variant={selected ? "contained" : "outlined"} aria-pressed={selected}
+                    onClick={() => { if (!selected) alignment.change(side); }}
+                    sx={{ ...controlStyle, ...(selected && { color: "#fff", bgcolor: "#38598A" }) }}>
+                    {side === "left" ? "Left" : "Right"}
+                  </Button>;
+                })}
+              </Box>
+              {alignment.saving && <Typography role="status" variant="caption">Saving alignment…</Typography>}
+              {alignment.error && <Typography role="alert" variant="body2">Alignment could not be saved.
+                <Button size="small" sx={controlStyle} onClick={alignment.retry}>Retry alignment</Button>
+              </Typography>}
+            </Box>
+          )}
           {preferences.columnLayout && <QueueColumnLayoutControls columns={columns} preferences={preferences}
             sizing={sizing} resizeToWidth={resizeToWidth} />}
           <Box sx={{ borderTop: "1px solid #d5dde8", display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px 16px" }}
@@ -184,16 +222,24 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
                 <Button size="small" sx={controlStyle} disabled={!canPersist || !columns.some((column) => isColumnHideable(column) && model[column.field])} onClick={() => bulk(false)}>Hide optional</Button>
               </Box>
               <Box role="group" aria-label="Restore column defaults" sx={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Restore />}
-                  title="Restore this team's default visibility, order and widths; sorting and rows per page are unchanged."
-                  disabled={!canPersist || isDefault || saving} onClick={restoreDefaultColumns}>
-                  Reset columns
-                </Button>
+                <QueueHint title="Restore the default column visibility, order and widths. Sorting and rows per page stay the same.">
+                  <span style={{ display: "inline-flex" }}>
+                    <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Restore />}
+                      disabled={!canPersist || isDefault || saving} onClick={restoreDefaultColumns}>
+                      Reset columns
+                    </Button>
+                  </span>
+                </QueueHint>
                 {canUndoReset && <Button size="small" sx={controlStyle} disabled={!canPersist || saving} startIcon={<Undo />} onClick={undoReset}>Undo reset</Button>}
-                {sortPreferences && <Button size="small" sx={controlStyle}
-                  title="Restore this team's default sort without changing the layout or rows per page."
-                  disabled={!canPersist || sortPreferences.isDefaultSort || sortPreferences.sortSaving}
-                  onClick={sortPreferences.restoreDefaultSorting}>Reset sorting</Button>}
+                {sortPreferences && (
+                  <QueueHint title="Restore the default sort. Column layout and rows per page stay the same.">
+                    <span style={{ display: "inline-flex" }}>
+                      <Button size="small" sx={controlStyle}
+                        disabled={!canPersist || sortPreferences.isDefaultSort || sortPreferences.sortSaving}
+                        onClick={sortPreferences.restoreDefaultSorting}>Reset sorting</Button>
+                    </span>
+                  </QueueHint>
+                )}
               </Box>
             </Box>
             <Button size="small" variant="contained" disableElevation

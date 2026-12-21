@@ -1,3 +1,19 @@
+.foi-request-preview {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #38598a;
+  cursor: pointer;
+  &:hover { background: #edf3fa; }
+  &:focus-visible { outline: 2px solid #38598a; outline-offset: -2px; }
+}
+
 // Scoped to participating request and event queues.
 .foi-queue-layout {
   .MuiDataGrid-columnHeader {
@@ -8,6 +24,9 @@
   .MuiDataGrid-columnHeaderTitleContainerContent {
     min-width: 0;
     overflow: hidden;
+  }
+  .foi-layout-title {
+    font-family: 'BCSans-Bold', sans-serif !important;
   }
   .MuiDataGrid-columnHeaderTitle,
   .foi-layout-title {
@@ -58,6 +77,12 @@
   }
   .foi-queue-cell-numeric {
     font-variant-numeric: tabular-nums;
+    text-align: left;
+  }
+  .foi-queue-cell-numeric.foi-queue-cell-right,
+  .foi-queue-cell-right .foi-queue-cell-value,
+  .foi-queue-cell-right .table-cell-truncate,
+  .MuiDataGrid-columnHeader--alignRight .foi-layout-title {
     text-align: right;
   }
   .MuiDataGrid-row.foi-queue-stripe:not(.Mui-selected):not(:hover):not(:focus-within) {
@@ -143,8 +168,8 @@
 }
 .foi-dashboard-workspace:has(> .foi-queue-workspace > .foi-queue-flex) {
   box-sizing: border-box;
-  width: calc(100% - 16px) !important;
-  padding: 72px 12px 8px !important;
+  // Keep the dashboard gutters and leave room below the pagination controls.
+  padding-bottom: 24px !important;
   margin-top: 0 !important;
   flex-direction: column;
   flex-wrap: nowrap;
@@ -227,7 +252,7 @@
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .foi-queue-cell-numeric a { justify-content: flex-end; }
+  .foi-queue-cell-numeric a { justify-content: flex-start; }
   .foi-queue-wrap .foi-advanced-search-result-cell .table-cell-truncate {
     white-space: normal;
   }
@@ -239,4 +264,54 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
+}
+
+.foi-results-sources {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px !important;
+  background: #edf2f8;
+  border-radius: 7px;
+  button {
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+    padding: 5px 10px !important;
+    border: 0;
+    border-radius: 5px;
+    color: #25466c;
+    background: transparent;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    min-height: 32px;
+    cursor: pointer;
+    span {
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      padding: 1px 6px !important;
+      background: rgba(56,89,138,.1);
+      border-radius: 10px;
+    }
+    &:hover { background: #dae6f4; }
+    &[aria-pressed="true"] {
+      color: white;
+      background: #38598a;
+      span { background: rgba(255,255,255,.17); }
+    }
+    &:focus-visible { outline: 2px solid #003366; outline-offset: 2px; }
+  }
+}
+.foi-results-title { color: #38598a; font-size: 18px; font-weight: 600; margin: 0; }
+.foi-criteria-summary {
+  flex: 1 1 150px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: #455a70;
 }

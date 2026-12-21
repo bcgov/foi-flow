@@ -5,6 +5,7 @@ import {
   usableQueueViewportWidth, completePairedResize
 } from "./columnPreferences";
 import { decorateQueueCell } from "./queueCellPresentation";
+import { QueueCellText } from "./QueueHint";
 import { getHorizontalViewport, getDragScroll, measureColumnContent } from "./queueLayoutPolish";
 import "./queueColumnLayout.scss";
 
@@ -245,9 +246,10 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope, rows, 
     : columns, [columns, preferences.supported, preferences.columnLayout, viewportWidth]);
   latest.current = { columns, preferences, scope, baseDefinitions, viewportWidth, rows, rowsLoading };
 
+  const numberSide = preferences.numericAlignment?.value;
   const decoratedColumns = useMemo(() => {
     if (!preferences.supported) return columns;
-    const defs = baseDefinitions.map(decorateQueueCell);
+    const defs = baseDefinitions.map(column => decorateQueueCell(column, numberSide));
     if (!preferences.canPersist) return defs;
     const visible = defs.filter((column) => preferences.columnLayout.visibility[column.field]);
     const boundary = new Set(visible.slice(0, -1).filter((column, index) =>
@@ -261,12 +263,12 @@ export const useQueueLayoutInteractions = ({ columns, preferences, scope, rows, 
         headerClassName: (params) => [typeof original === "function" ? original(params) : original,
           boundary.has(column.field) && "foi-layout-resizable", movable && "foi-layout-movable",
           column.field === last && "foi-layout-outer-edge"].filter(Boolean).join(" "),
-        renderHeader: (params) => React.createElement("span", { className: "foi-layout-title",
-          title: column.headerName || column.field },
+        renderHeader: (params) => React.createElement(QueueCellText, { className: "foi-layout-title",
+          text: column.headerName || column.field, cellFocused: params.hasFocus },
           column.renderHeader ? column.renderHeader(params) : (column.headerName || column.field))
       };
     });
-  }, [columns, preferences.supported, preferences.canPersist, preferences.columnLayout, baseDefinitions]);
+  }, [columns, preferences.supported, preferences.canPersist, preferences.columnLayout, baseDefinitions, numberSide]);
 
   // The gesture already measured and clamped both widths. Its total is fixed;
   // do not re-run the fit algorithm or recreate every renderer per frame.

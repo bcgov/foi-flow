@@ -1,5 +1,7 @@
+import { additionalQueueColumns } from "../../additionalQueueColumns";
 import React, { useContext } from "react";
 import { useSearchResultQuery } from "../../useSearchResultQuery";
+import { AdvancedResultsControls } from "../../AdvancedResults";
 import QueueSearchResultsGrid from "../../QueueSearchResultsGrid";
 import "../../dashboard.scss";
 import useStyles from "../../CustomStyle";
@@ -17,7 +19,7 @@ import Link from "@mui/material/Link";
 import { push } from "connected-react-router";
 import { CustomFooter } from "../../CustomFooter"
 
-const DataGridAdvancedSearch = ({ userDetail }) => {
+const DataGridAdvancedSearch = ({ userDetail, resultsView }) => {
   const dispatch = useDispatch();
 
   const {
@@ -157,6 +159,7 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
     },
   ];
 
+  columns.push(...additionalQueueColumns("ministryAdvanced", hyperlinkRenderCellforMinistry));
   columns.push({
       field: "closereason",
       headerName: "CLOSE REASON",
@@ -176,13 +179,12 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
   }
 
   if (!queryData) return null;
+  const resultControls = <AdvancedResultsControls view={resultsView}
+    query={queryData} count={searchLoading ? null : searchResults?.meta?.total} />;
   return (
       <>
-        <Grid item xs={12} className="foi-queue-search-controls">
-          <h4 className="foi-request-queue-text">Search Results</h4>
-        </Grid>
           <QueueSearchResultsGrid key="ministryAdvanced" queueKey="ministryAdvanced" userDetail={userDetail}
-            workspaceSummary="Ministry search results" workspaceClassName={classes.root}
+            resultsView={resultsView} resultControls={resultControls} workspaceClassName={classes.root}
             className="foi-data-grid"
             getRowId={(row) => row.idNumber}
             rows={searchResults?.data || []}
@@ -200,7 +202,7 @@ const DataGridAdvancedSearch = ({ userDetail }) => {
             }}
             onPageChange={(newPage) => setRowsState((prev) => ({ ...prev, page: newPage }))}
             onPageSizeChange={(newpageSize) =>
-              setRowsState((prev) => ({ ...prev, pageSize: newpageSize }))
+              setRowsState((prev) => ({ ...prev, page: 0, pageSize: Number(newpageSize) }))
             }
             components={{
               Footer: ()=> <CustomFooter rowCount={searchResults?.meta?.total || 0} defaultSortModel={defaultSortModel} footerFor={"advancedsearch"}></CustomFooter>

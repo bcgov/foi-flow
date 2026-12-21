@@ -48,6 +48,15 @@ export const fetchFOIRequestList = () => {
   };
 };
 
+// Queue search, paging and filter changes can complete out of order.
+const latestIaoPage = new WeakMap();
+const latestMinistryPage = new WeakMap();
+
+const queueColumnParams = selection => ({
+  ...(selection?.states?.length ? { queueStates: selection.states } : {}),
+  ...(selection?.types?.length ? { queueTypes: selection.types } : {})
+});
+
 export const fetchFOIRequestListByPage = (
   page = 1,
   size = 10,
@@ -55,7 +64,7 @@ export const fetchFOIRequestListByPage = (
   filters = null,
   keyword = null,
   additionalFilter = "All",
-  userID = null
+  userID = null, columnFilters = null
 ) => {
   let sortingItems = [];
   let sortingOrders = [];
@@ -65,6 +74,8 @@ export const fetchFOIRequestListByPage = (
   });
 
   return (dispatch) => {
+    const request = {};
+    latestIaoPage.set(dispatch, request);
     dispatch(setFOILoader(true));
     httpGETRequest(
       API.FOI_GET_REQUESTS_PAGE_API,
@@ -74,6 +85,7 @@ export const fetchFOIRequestListByPage = (
         sortingitems: sortingItems,
         sortingorders: sortingOrders,
         filters: filters,
+        ...queueColumnParams(columnFilters),
         keyword: keyword,
         additionalfilter: additionalFilter,
         userid: userID,
@@ -81,6 +93,7 @@ export const fetchFOIRequestListByPage = (
       UserService.getToken()
     )
       .then((res) => {
+        if (latestIaoPage.get(dispatch) !== request) return;
         if (res.data) {
           dispatch(clearRequestDetails({}));
           dispatch(setFOIRequestList(res.data));
@@ -91,6 +104,7 @@ export const fetchFOIRequestListByPage = (
         }
       })
       .catch((error) => {
+        if (latestIaoPage.get(dispatch) !== request) return;
         catchError(error, dispatch);
       });
   };
@@ -122,7 +136,7 @@ export const fetchFOIMinistryRequestList = () => {
   };
 };
 
-export const fetchFOIMinistryRequestListByPage = (page = 1, size = 10, sort = [{field:'defaultSorting', sort:'asc'}], filters = null, keyword = null, additionalFilter = 'All', userID = null) => {
+export const fetchFOIMinistryRequestListByPage = (page = 1, size = 10, sort = [{field:'defaultSorting', sort:'asc'}], filters = null, keyword = null, additionalFilter = 'All', userID = null, columnFilters = null) => {
   let sortingItems = [];
   let sortingOrders = [];
   sort.forEach((item)=>{
@@ -131,6 +145,8 @@ export const fetchFOIMinistryRequestListByPage = (page = 1, size = 10, sort = [{
   });
 
   return (dispatch) => {
+    const request = {};
+    latestMinistryPage.set(dispatch, request);
     httpGETRequest(
           API.FOI_GET_MINISTRY_REQUESTS_PAGE_API,
           {
@@ -139,12 +155,14 @@ export const fetchFOIMinistryRequestListByPage = (page = 1, size = 10, sort = [{
             "sortingitems": sortingItems,
             "sortingorders": sortingOrders,
             "filters": filters,
+            ...queueColumnParams(columnFilters),
             "keyword": keyword,
             "additionalfilter": additionalFilter,
             "userid": userID
           },
           UserService.getToken())
       .then((res) => {
+        if (latestMinistryPage.get(dispatch) !== request) return;
         if (res.data) {
           dispatch(clearMinistryViewRequestDetails({}));
           dispatch(setFOIMinistryRequestList(res.data));
@@ -157,6 +175,7 @@ export const fetchFOIMinistryRequestListByPage = (page = 1, size = 10, sort = [{
         }
       })
       .catch((error) => {
+        if (latestMinistryPage.get(dispatch) !== request) return;
         catchError(error, dispatch);
       });
   };

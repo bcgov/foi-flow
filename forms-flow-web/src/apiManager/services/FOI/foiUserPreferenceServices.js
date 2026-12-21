@@ -441,3 +441,38 @@ export const buildFilteredQueuePageSizePreferenceDocument = (currentDocument, qu
 };
 export const saveFilteredQueuePageSize = (queueKey, pageSize) =>
   enqueuePreferenceSave((document) => buildFilteredQueuePageSizePreferenceDocument(document, queueKey, pageSize));
+
+// Save a single view property on the latest document. Do not replace the
+// other view's layout or the user's sort, page size and wrap preferences.
+const normalizeViewSetting = (key, field, value) => {
+  const queue = filterLayoutParents.get(key);
+  if (!queue) throw new Error("Invalid queue view");
+  if (field === "numericAlignment" && (value === "left" || value === "right")) return value;
+  if (field === "columnFilters" && ["intake", "processing", "flex", "ministry"].includes(queue)) {
+    const valid = list => Array.isArray(list) && list.length <= 64 &&
+      list.every(item => typeof item === "string" && item.trim() && item.length <= 100 && !item.includes("\0"));
+    if (valid(value?.states) && valid(value?.types) &&
+      value.types.every(item => ["General", "Personal", "Proactive Disclosure"].includes(item))) {
+      return { states: [...new Set(value.states)], types: [...new Set(value.types)] };
+    }
+  }
+  throw new Error("Invalid queue view preference");
+};
+
+export const buildQueueViewPreferenceDocument = (document, key, field, value) => {
+  const next = normalizeViewSetting(key, field, value);
+  const normalized = normalizeUserPreferenceDocument(document);
+  const requestQueue = { ...normalized.preferences.requestQueue };
+  const layouts = { ...asRecord(requestQueue.columnLayouts) };
+  const layout = writableQueueLayout(requestQueue, layouts, key);
+  if (field === "columnFilters" && !next.states.length && !next.types.length) delete layout.columnFilters;
+  else layout[field] = next;
+  layouts[key] = layout;
+  requestQueue.columnLayouts = layouts;
+  return { ...normalized, preferences: { ...normalized.preferences, requestQueue } };
+};
+
+export const saveQueueViewPreference = (key, field, value) => {
+  const snapshot = normalizeViewSetting(key, field, value);
+  return enqueuePreferenceSave(document => buildQueueViewPreferenceDocument(document, key, field, snapshot));
+};

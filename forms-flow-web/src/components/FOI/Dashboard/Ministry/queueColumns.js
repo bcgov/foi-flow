@@ -1,3 +1,4 @@
+import { additionalQueueColumns } from "../additionalQueueColumns";
 import { getIDNumber, cellTooltipRender, displayQueueFlagIcons } from "../utils";
 import { formatDate } from "../../../../helper/FOI/helper";
 import { StateEnum } from "../../../../constants/FOI/statusEnum";
@@ -87,6 +88,7 @@ export const ministryQueueColumns = [
     headerAlign: "left",
     valueGetter: getLDD,
   },
+  ...additionalQueueColumns("ministry"),
 ];
 
 

@@ -1,3 +1,4 @@
+from request_api.queue_column_filters import parse_queue_filters
 from flask import g, request, jsonify
 import flask
 from flask_restx import Namespace, Resource
@@ -53,6 +54,10 @@ class DashboardPagination(Resource):
             _filterfields = flask.request.args.getlist('filters[]')
             _additionalfilter = flask.request.args.get('additionalfilter', DEFAULT_ADDITIONAL_FILTER, type=str)
             _userid = flask.request.args.get('userid', None, type=str)
+            try:
+                column_filters = parse_queue_filters(flask.request.args)
+            except ValueError:
+                return {"message": "Invalid request queue filters"}, 400
             if(len(_sortingitems) == 0):
                 _sortingitems = DEFAULT_SORT_ITEMS
             if(len(_sortingorders) == 0):
@@ -65,9 +70,9 @@ class DashboardPagination(Resource):
             requests = None
             statuscode = 200
             if (AuthHelper.getusertype() == "iao") and (queuetype is None or queuetype == "all"):                                                                                   
-                requests = dashboardservice().getrequestqueuepagination(groups, _page, _size, _sortingitems, _sortingorders, _filterfields, _keyword, _additionalfilter, _userid)
+                requests = dashboardservice().getrequestqueuepagination(groups, _page, _size, _sortingitems, _sortingorders, _filterfields, _keyword, _additionalfilter, _userid, column_filters=column_filters)
             elif  queuetype is not None and queuetype == "ministry" and AuthHelper.getusertype() == "ministry":  
-                requests = dashboardservice().getministryrequestqueuepagination(AuthHelper.getministrygroups(), _page, _size, _sortingitems, _sortingorders, _filterfields, _keyword, _additionalfilter, _userid)
+                requests = dashboardservice().getministryrequestqueuepagination(AuthHelper.getministrygroups(), _page, _size, _sortingitems, _sortingorders, _filterfields, _keyword, _additionalfilter, _userid, column_filters=column_filters)
             else:
                 statuscode = 401   
             

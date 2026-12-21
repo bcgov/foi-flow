@@ -11,7 +11,7 @@ const emptySort = [];
 // Search controllers continue to own query execution, sorting, pagination,
 // filters, links and loading. Only layout and readability are server-backed.
 const QueueSearchResultsGrid = ({ queueKey, userDetail, columns: sourceColumns,
-  workspaceSummary, workspaceClassName, className, getRowClassName, ...gridProps }) => {
+  workspaceSummary, resultsView, resultControls, workspaceClassName, className, getRowClassName, ...gridProps }) => {
   const dispatch = useDispatch();
   const columns = useMemo(() => buildSearchResultCatalog(sourceColumns), [sourceColumns]);
   const helpers = useMemo(() => getSearchHelperColumns(sourceColumns), [sourceColumns]);
@@ -27,7 +27,10 @@ const QueueSearchResultsGrid = ({ queueKey, userDetail, columns: sourceColumns,
     const highlighted = /(?:^|\s)(?:flex--open|not-assigned)(?:\s|$)/.test(existing);
     return clsx(existing, supported && queueStripeClass({ index: params.indexRelativeToCurrentPage, state, stateClass: highlighted }));
   }, [getRowClassName, supported]);
-  return <QueueGridSurface workspace={workspace} columns={columns} settingsSortModel={gridProps.sortModel}
+  const currentWorkspace = resultsView ? {
+    ...workspace, workspaceExpanded: resultsView.expanded, toggleWorkspace: resultsView.toggleExpand
+  } : workspace;
+  return <QueueGridSurface workspace={currentWorkspace} filterControl={resultControls} columns={columns} settingsSortModel={gridProps.sortModel}
     workspaceSummary={workspaceExpanded ? workspaceSummary : undefined} wrapperClassName={workspaceClassName}
     searchResults visibility={visibility} gridProps={{ ...gridProps, className, columns: gridColumns, getRowClassName: stripeRows }} />;
 };

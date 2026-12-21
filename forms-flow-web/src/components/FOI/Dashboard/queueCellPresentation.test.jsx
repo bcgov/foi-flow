@@ -6,14 +6,28 @@ test("renders the whole formatted value without an arbitrary character limit", (
   const column = decorateQueueCell({ field: "applicantName" });
   render(column.renderCell({ value: "raw", formattedValue: "Alexandra Thompson" }));
   const label = screen.getByText("Alexandra Thompson");
-  expect(label.title).toBe("Alexandra Thompson");
+  expect(label).not.toHaveAttribute("title");
   expect(label.classList.contains("foi-queue-cell-wrap")).toBe(true);
 });
-test("keeps numeric zero visible and aligns numbers without wrapping", () => {
-  const column = decorateQueueCell({ field: "extensions" });
-  expect(column.align).toBe("right");
-  render(column.renderCell({ value: 0 }));
-  expect(screen.getByText("0").classList.contains("foi-queue-cell-wrap")).toBe(false);
+test.each([
+  ["extensions", 0],
+  ["requestpagecount", 0],
+  ["requestpagecount", 28],
+  ["recordspagecount", 0],
+  ["DaysLeftValue", -56],
+  ["DaysLeftValue", 7],
+])("aligns %s with its header and displays %i without wrapping", (field, value) => {
+  const column = decorateQueueCell({ field });
+  expect(column.align).toBe("left");
+  expect(column.headerAlign).toBe(column.align);
+  expect(column.cellClassName({})).toContain("foi-queue-cell-numeric");
+  render(column.renderCell({ value }));
+  expect(screen.getByText(String(value)).classList.contains("foi-queue-cell-wrap")).toBe(false);
+});
+test("keeps the specified alignment on non-numeric columns", () => {
+  const column = decorateQueueCell({ field: "flags", align: "center", headerAlign: "center" });
+  expect(column.align).toBe("center");
+  expect(column.headerAlign).toBe("center");
 });
 test("preserves special renderers and existing cell classes", () => {
   const renderCell = jest.fn();
@@ -30,18 +44,10 @@ test("stripes alternate logical rows without overriding special state and assign
   expect(queueStripeClass({ index: 1, state: "open", stateClass: "flex--open" })).toBe("");
   expect(queueStripeClass({ index: 1, state: "open", unassignedClass: "not-assigned" })).toBe("");
 });
-
-
-test("OI page counts are numeric and retain zero values", () => {
-  const column = decorateQueueCell({ field: "recordspagecount" });
-  expect(column.align).toBe("right");
-  render(column.renderCell({ value: 0 }));
-  expect(screen.getByText("0").classList.contains("foi-queue-cell-wrap")).toBe(false);
-});
 test("OI publication status and assignee values use the normal wrapping rules", () => {
   for (const field of ["publicationStatus", "assignedTo", "applicantType"]) {
     const element = decorateQueueCell({ field }).renderCell({ value: "A longer display value" });
     expect(element.props.className).toContain("foi-queue-cell-wrap");
-    expect(element.props.title).toBe("A longer display value");
+    expect(element.props.text).toBe("A longer display value");
   }
 });

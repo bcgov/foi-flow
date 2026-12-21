@@ -1,3 +1,4 @@
+import { additionalQueueColumns } from "../additionalQueueColumns";
 import {
   getFullName,
   getIDNumber,
@@ -158,6 +159,7 @@ const ProcessingTeamColumns = [
     renderCell: pagecountcellTooltipRender,
   },
   optionalReceivedDateColumn,
+  ...additionalQueueColumns("processing"),
 ];
 
 const IntakeTeamColumns = [
@@ -270,6 +272,7 @@ const IntakeTeamColumns = [
   },
   optionalCfrDueColumn,
   optionalPagesColumn,
+  ...additionalQueueColumns("intake"),
 ];
 
 const FlexTeamColumns = [
@@ -352,6 +355,7 @@ const FlexTeamColumns = [
   },
   optionalExtensionsColumn,
   optionalPagesColumn,
+  ...additionalQueueColumns("flex"),
 ];
 
 const OITeamColumns = [

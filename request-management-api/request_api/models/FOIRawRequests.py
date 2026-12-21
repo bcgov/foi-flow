@@ -1,3 +1,4 @@
+from request_api.queue_column_filters import filter_queue_columns
 from enum import unique
 
 from sqlalchemy.sql.sqltypes import DateTime, String, Date, Integer
@@ -961,7 +962,7 @@ class FOIRawRequest(db.Model):
             return basequery
 
     @classmethod
-    def getrequestspagination(cls, groups, page, size, sortingitems, sortingorders, filterfields, keyword, additionalfilter, userid, isiaorestrictedfilemanager, usertype, isministryrestrictedfilemanager=False):
+    def getrequestspagination(cls, groups, page, size, sortingitems, sortingorders, filterfields, keyword, additionalfilter, userid, isiaorestrictedfilemanager, usertype, isministryrestrictedfilemanager=False, column_filters=None):
         # Check if user is in OI Team
         is_oi_team = usertype == "iao" and 'OI Team' in groups if groups else False
 
@@ -986,9 +987,12 @@ class FOIRawRequest(db.Model):
                 return query_full_queue.order_by(*sortingcondition).paginate(page=page, per_page=size)
             else:
                 subquery_rawrequest_queue = FOIRawRequest.getrequestssubquery(filterfields, keyword, additionalfilter, userid, isiaorestrictedfilemanager, groups)
+                subquery_rawrequest_queue = filter_queue_columns(subquery_rawrequest_queue, column_filters)
+                subquery_ministry_queue = filter_queue_columns(subquery_ministry_queue, column_filters)
                 query_full_queue = subquery_rawrequest_queue.union(subquery_ministry_queue)
                 return query_full_queue.order_by(*sortingcondition).paginate(page=page, per_page=size)
         else:
+            subquery_ministry_queue = filter_queue_columns(subquery_ministry_queue, column_filters)
             return subquery_ministry_queue.order_by(*sortingcondition).paginate(page=page, per_page=size)
 
     @classmethod

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState, useContext } from "react";
-import { ServerQueueGrid } from "../QueueGridSurface";
+import { getQueueHeading, ServerQueueGrid } from "../QueueGridSurface";
 import "../dashboard.scss";
 import useStyles from "../CustomStyle";
 import { useDispatch, useSelector } from "react-redux";
@@ -78,11 +78,7 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
     rows, rowsLoading: isEventsLoading, columns, queueKey, queueFilter: eventFilter, legacyPageSize: rowsState?.pageSize, userDetail, defaultSortModel: eventQueueTableInfo.sort, legacySortModel, dispatch
   });
   const { columnPreferences, supported, persistPageSize, sortPreferences, sortModel, workspaceExpanded } = workspace;
-  const filterLabel = {
-    myRequests: "My requests", All: "My team's requests",
-    watchingRequests: "Watching requests", unassignedRequests: "Unassigned requests"
-  }[eventFilter] || "Event queue";
-  const workspaceSummary = `Event queue · ${filterLabel}${workspaceExpanded && keyword ? " · Search active" : ""}`;
+  const workspaceSummary = getQueueHeading(eventFilter, { eventQueue: true, searchActive: workspaceExpanded && keyword });
   const rowCount = eventQueue?.meta?.total || 0;
   const pageSize = Number(columnPreferences.pageSize ?? rowsState?.pageSize) || 100;
   const page = rowsState?.page || 0;
