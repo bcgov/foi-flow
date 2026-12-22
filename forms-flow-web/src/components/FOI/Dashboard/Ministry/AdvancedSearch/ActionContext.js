@@ -18,7 +18,7 @@ export const ActionProvider = ({ children }) => {
 
   const handleUpdateSearchFilter = (filterData) => {
     dispatch(setAdvancedSearchParams(filterData))
-    setQueryData({ ...(queryData || {}), ...filterData });
+    setQueryData(previous => ({ ...(previous || {}), ...filterData }));
   };
 
   const defaultSortModel = [
@@ -31,23 +31,27 @@ export const ActionProvider = ({ children }) => {
   }, [dispatch]);
 
   useEffect(() => {
-    if (queryData) {
-      fetchAdvancedSearchData({
-        ...queryData,
-        callback: (data) => {
-          setSearchLoading(false);
-          setAdvancedSearchComponentLoading(false);
-          setSearchResults(data);
-        },
-        errorCallback: (error) => {
-          setSearchLoading(false);
-          setAdvancedSearchComponentLoading(false);
-          errorToast(error);
-        },
-        dispatch,
-      });
-    }
-  }, [queryData]);
+    if (!queryData) return;
+    let active = true;
+    fetchAdvancedSearchData({
+      ...queryData,
+      callback: (data) => {
+        if (!active) return;
+        setSearchLoading(false);
+        setAdvancedSearchComponentLoading(false);
+        setSearchResults(data);
+      },
+      errorCallback: (error) => {
+        if (!active) return;
+        setSearchLoading(false);
+        setAdvancedSearchComponentLoading(false);
+        errorToast(error);
+      },
+      dispatch,
+    });
+    // Do not let a superseded request replace the current search results.
+    return () => { active = false; };
+  }, [queryData, dispatch]);
 
   return (
     <ActionContext.Provider

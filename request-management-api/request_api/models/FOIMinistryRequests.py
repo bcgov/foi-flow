@@ -1,3 +1,4 @@
+from request_api.queue_column_filters import filter_queue_columns
 from flask.app import Flask
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects import postgresql
@@ -780,7 +781,7 @@ class FOIMinistryRequest(db.Model):
             return dbquery.filter(and_(*filtercondition))
 
     @classmethod
-    def getrequestspagination(cls, group, page, size, sortingitems, sortingorders, filterfields, keyword, additionalfilter, userid, isiaorestrictedfilemanager, isministryrestrictedfilemanager):
+    def getrequestspagination(cls, group, page, size, sortingitems, sortingorders, filterfields, keyword, additionalfilter, userid, isiaorestrictedfilemanager, isministryrestrictedfilemanager, column_filters=None):
         iaoassignee = aliased(FOIAssignee)
         ministryassignee = aliased(FOIAssignee)
         requestby = 'Ministry'
@@ -790,6 +791,7 @@ class FOIMinistryRequest(db.Model):
         #sorting
         sortingcondition = FOIMinistryRequest.getsorting(sortingitems, sortingorders, iaoassignee, ministryassignee)
 
+        subquery = filter_queue_columns(subquery, column_filters)
         return subquery.order_by(*sortingcondition).paginate(page=page, per_page=size)
     
     @classmethod

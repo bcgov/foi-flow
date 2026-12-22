@@ -17,6 +17,7 @@ import { ConfirmationModal } from "../../customComponents";
 import ConfirmSaveModal from "../../customComponents/ConfirmSaveModal";
 import {
   formatDate,
+  calculateRecordsDueDate,
   calculateDaysRemaining,
   ConditionalComponent
 } from "../../../../helper/FOI/helper";
@@ -330,8 +331,7 @@ const BottomButtonGroup = React.memo(
               !("cfrDueDate" in saveRequestObject) ||
               saveRequestObject.cfrDueDate === ""
             ) {
-              const calculatedCFRDueDate = dueDateCalculation(new Date(), 10);
-              saveRequestObject.cfrDueDate = calculatedCFRDueDate;
+              saveRequestObject.cfrDueDate = calculateRecordsDueDate(new Date());
             }
             break;
 

@@ -26,17 +26,14 @@ const useStyles = makeStyles(() => ({
   },
 }));
 
+const ministryTableInfo = { sort: [{ field: "ministrySorting", sort: "asc" }] };
+
 const MinistryDashboard = ({ userDetail }) => {
   const classes = useStyles();
   const eventQueueTableInfo = getMinistryEventQueueTableInfo();
   const showAdvancedSearch = useSelector((state) => state.foiRequests.showAdvancedSearch)
   const showEventQueue = useSelector((state) => state.foiRequests.showEventQueue);
-  const tableInfo = {
-    sort: [
-      { field: "ministrySorting", sort: "asc" },
-      // { field: "cfrduedate", sort: "asc" }
-    ]
-  };
+  const tableInfo = ministryTableInfo;
   const dispatch = useDispatch();
 
   React.useEffect(() => {
@@ -54,7 +51,7 @@ const MinistryDashboard = ({ userDetail }) => {
       <Grid
         container
         direction="row"
-        className="foi-grid-container"
+        className="foi-grid-container foi-dashboard-workspace"
         spacing={1}
       >
         <Grid
@@ -156,6 +153,7 @@ const MinistryDashboard = ({ userDetail }) => {
           container
           direction="row"
           spacing={1}
+          className="foi-queue-workspace"
           // className={clsx({
           //   [classes.hidden]: showAdvancedSearch || showEventQueue,
           // })}
@@ -174,7 +172,7 @@ const MinistryDashboard = ({ userDetail }) => {
           sx={{
             marginTop: "2em",
           }}
-          className={clsx({
+          className={clsx("foi-queue-workspace", {
             [classes.hidden]: !showEventQueue,
           })}
         >
@@ -189,7 +187,7 @@ const MinistryDashboard = ({ userDetail }) => {
           sx={{
             marginTop: "2em",
           }}
-          className={clsx({
+          className={clsx("foi-queue-workspace", {
             [classes.hidden]: !showAdvancedSearch,
           })}
         >

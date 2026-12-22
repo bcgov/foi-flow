@@ -28,12 +28,12 @@ export const ActionProvider = ({ children }) => {
 
   const handleUpdateSearchFilter = (filterData) => {
     dispatch(setAdvancedSearchParams(filterData))
-    setQueryData({ ...(queryData || {}), ...filterData });
+    setQueryData(previous => ({ ...(previous || {}), ...filterData }));
   };
 
   const handleUpdateHistoricSearchFilter = (filterData) => {
     dispatch(setHistoricalSearchParams(filterData))
-    setQueryHistoricalData({ ...(queryHistoricalData || {}), ...filterData });
+    setQueryHistoricalData(previous => ({ ...(previous || {}), ...filterData }));
   };
 
   const defaultSortModel = [
@@ -51,44 +51,50 @@ export const ActionProvider = ({ children }) => {
   }, [dispatch]);
 
   useEffect(() => {
-    if (queryData) {
+    if (!queryData) return;
+    let active = true;
+    fetchAdvancedSearchData({
+      ...queryData,
+      callback: (data) => {
+        if (!active) return;
+        setSearchLoading(false);
+        setAdvancedSearchComponentLoading(false);
+        setSearchResults(data);
+      },
+      errorCallback: (error) => {
+        if (!active) return;
+        setSearchLoading(false);
+        setAdvancedSearchComponentLoading(false);
+        errorToast(error);
+      },
+      dispatch,
+    });
+    // Do not let a superseded request replace the current search results.
+    return () => { active = false; };
+  }, [queryData, dispatch]);
 
-
-      fetchAdvancedSearchData({
-        ...queryData,
-        callback: (data) => {
-          setSearchLoading(false);
-          setAdvancedSearchComponentLoading(false);
-          setSearchResults(data);
-        },
-        errorCallback: (error) => {
-          setSearchLoading(false);
-          setAdvancedSearchComponentLoading(false);
-          errorToast(error);
-        },
-        dispatch,
-      });
-    }
-
-    if(queryHistoricalData)
-      {
-        
-      fetchHistoricalSearchData({
-        ...queryHistoricalData,
-        callback: (data) => {
-          setHistoricalSearchLoading(false);
-          setHistoricalSearchComponentLoading(false);
-          setHistoricalSearchResults(data);
-        },
-        errorCallback: (error) => {
-          setHistoricalSearchLoading(false);
-          setHistoricalSearchComponentLoading(false);
-          errorToast(error);
-        },
-        dispatch,
-      });
-      }
-  }, [queryData,queryHistoricalData]);
+  useEffect(() => {
+    if (!queryHistoricalData) return;
+    let active = true;
+    fetchHistoricalSearchData({
+      ...queryHistoricalData,
+      callback: (data) => {
+        if (!active) return;
+        setHistoricalSearchLoading(false);
+        setHistoricalSearchComponentLoading(false);
+        setHistoricalSearchResults(data);
+      },
+      errorCallback: (error) => {
+        if (!active) return;
+        setHistoricalSearchLoading(false);
+        setHistoricalSearchComponentLoading(false);
+        errorToast(error);
+      },
+      dispatch,
+    });
+    // Do not let a superseded request replace the current search results.
+    return () => { active = false; };
+  }, [queryHistoricalData, dispatch]);
 
   return (
     <ActionContext.Provider

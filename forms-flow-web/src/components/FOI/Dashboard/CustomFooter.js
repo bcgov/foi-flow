@@ -24,7 +24,13 @@ const CustomPagination = ({apiRef, page, pageCount}) => {
     );
 };
   
-const CustomPageSize = ({apiRef, pageSize}) => {
+const CustomPageSize = ({apiRef, pageSize, onRowsPerPageChange}) => {
+    const change = event => {
+      const size = Number(event.target.value);
+      if (size === Number(pageSize)) return;
+      if (onRowsPerPageChange) onRowsPerPageChange(size);
+      else apiRef.current.setPageSize(size);
+    };
     return (
       <Grid
         item
@@ -35,15 +41,18 @@ const CustomPageSize = ({apiRef, pageSize}) => {
       >
         Rows per page: 
         <NativeSelect
-          defaultValue={pageSize}
+          value={pageSize}
           inputProps={{
             name: 'pagesize',
-            id: 'uncontrolled-native',
+            'aria-label': 'Rows per page',
           }}
           sx={{
             paddingLeft: "5px",
+            "& .MuiNativeSelect-select": {
+              paddingRight: "28px !important", minWidth: "3.5ch", fontVariantNumeric: "tabular-nums"
+            }
           }}
-          onChange={(_event) => apiRef.current.setPageSize(_event.target.value)}
+          onChange={change}
         >
           <option value={10}>10</option>
           <option value={20}>20</option>
@@ -54,13 +63,15 @@ const CustomPageSize = ({apiRef, pageSize}) => {
     );
 };
   
-export const CustomFooter = ({rowCount, defaultSortModel, footerFor}) => {
+export const CustomFooter = ({rowCount, defaultSortModel, footerFor, preserveSort = false,
+    pageSize: controlledSize, onRowsPerPageChange}) => {
     const dispatch = useDispatch();
   
     const apiRef = useGridApiContext();
     const page = useGridSelector(apiRef, gridPageSelector);
     const pageCount = useGridSelector(apiRef, gridPageCountSelector);
-    const pageSize = useGridSelector(apiRef, gridPageSizeSelector);
+    const gridSize = useGridSelector(apiRef, gridPageSizeSelector);
+    const pageSize = controlledSize ?? gridSize;
   
     const resumeDefaultSorting = useSelector((state) => state.foiRequests.resumeDefaultSorting)
     const showAdvancedSearch = useSelector((state) => state.foiRequests.showAdvancedSearch)
@@ -69,11 +80,12 @@ export const CustomFooter = ({rowCount, defaultSortModel, footerFor}) => {
     useEffect(() => {
       if(resumeDefaultSorting) {
         if((showAdvancedSearch && footerFor == 'advancedsearch') || (!showAdvancedSearch && footerFor != 'advancedsearch')) {
-          apiRef.current.setSortModel(defaultSortModel);
+          // The POC queue restores its own saved sort. Other views keep the legacy reset.
+          if (!preserveSort) apiRef.current.setSortModel(defaultSortModel);
           dispatch(setResumeDefaultSorting(false));
         }
       }
-    }, [resumeDefaultSorting]);
+    }, [resumeDefaultSorting, showAdvancedSearch, footerFor, preserveSort, defaultSortModel, apiRef, dispatch]);
   
     return (
       <Grid
@@ -105,7 +117,7 @@ export const CustomFooter = ({rowCount, defaultSortModel, footerFor}) => {
           // alignItems="center"
           textAlign="right"
         >
-          <CustomPageSize apiRef={apiRef} pageSize={pageSize}></CustomPageSize>
+          <CustomPageSize apiRef={apiRef} pageSize={pageSize} onRowsPerPageChange={onRowsPerPageChange} />
         </Grid>
       </Grid>
     );

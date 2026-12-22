@@ -1,0 +1,14 @@
+# Direct dependencies; requirements.txt locks the full Linux/Python 3.13 set with hashes.
+# To update, edit this file and run from this folder:
+#   docker run --rm -v "$PWD:/w" -w /w python:3.13.17-trixie sh -c \
+#     'pip install -q pip-tools && pip-compile -q --generate-hashes --strip-extras requirements.in'
+certifi==2026.10.23
+click==8.1.3
+marshmallow==3.26.2
+psycopg2-binary==2.9.13
+python-dateutil==2.9.0.post0
+pytz==2026.5
+redis==5.3.1
+requests==2.34.2
+typer==0.4.1
+walrus==0.9.5

@@ -1,15 +1,14 @@
+import { additionalQueueColumns } from "../additionalQueueColumns";
 import {
   getFullName,
+  getIDNumber,
   getDaysLeft,
   getReceivedDate,
   // onBehalfFullName,
-  displayIcon,
-  displayHeaderIcon,
   displayQueueFlagIcons,
   cellTooltipRender,
   selectedMinTooltipRender,
   pagecountcellTooltipRender,
-  calculateFromClosed,
 } from "../utils";
 import {
   isProcessingTeam,
@@ -19,6 +18,47 @@ import {
   formatDate,
 } from "../../../../helper/FOI/helper";
 
+// IMP-02 (POC): columns users can add to their queue. The queue API already
+// returns these fields for Intake, Processing and Flex queues.
+const optionalCfrDueColumn = {
+  field: "cfrduedate",
+  headerName: "CFR DUE",
+  flex: 1,
+  headerAlign: "left",
+  valueGetter: (params) =>
+    formatDate(params.row.cfrduedate, "MMM dd yyyy").toUpperCase(),
+  hideByDefault: true,
+};
+
+const optionalPagesColumn = {
+  field: "requestpagecount",
+  headerName: "PAGES",
+  headerAlign: "left",
+  flex: 0.5,
+  valueGetter: (params) => Number.parseInt(params.row.requestpagecount),
+  renderCell: pagecountcellTooltipRender,
+  hideByDefault: true,
+};
+
+const optionalReceivedDateColumn = {
+  field: "receivedDate",
+  headerName: "RECEIVED DATE",
+  headerAlign: "left",
+  valueGetter: getReceivedDate,
+  flex: 1,
+  hideByDefault: true,
+};
+
+const optionalExtensionsColumn = {
+  field: "extensions",
+  headerName: "EXT.",
+  headerAlign: "left",
+  flex: 0.5,
+  valueGetter: (params) =>
+    params.row.extensions === undefined ? "N/A" : params.row.extensions,
+  hideByDefault: true,
+};
+
 const ProcessingTeamColumns = [
   {
     field: "flags",
@@ -26,6 +66,7 @@ const ProcessingTeamColumns = [
     headerName: "FLAGS",
     headerAlign: "left",
     renderCell: displayQueueFlagIcons,
+    hideable: false,
     // cellClassName: 'foi-dashboard-',
     // flex: 1,
   },
@@ -34,14 +75,16 @@ const ProcessingTeamColumns = [
     headerName: "ID NUMBER",
     headerAlign: "left",
     width: 160,
+    autoFitValue: getIDNumber,
     renderCell: cellTooltipRender,
+    hideable: false,
   },
   {
     field: "applicantName",
     headerName: "APPLICANT NAME",
     headerAlign: "left",
     valueGetter: (params) =>
-      params.row.requestType == "proactive disclosure"
+      params.row.requestType === "proactive disclosure"
         ? null
         : getFullName(params.row.firstName, params.row.lastName),
     width: 180,
@@ -65,7 +108,7 @@ const ProcessingTeamColumns = [
     headerName: "CATEGORY",
     headerAlign: "left",
     valueGetter: (params) =>
-      params.row.requestType == "proactive disclosure"
+      params.row.requestType === "proactive disclosure"
         ? params.row.proactivedisclosurecategory
         : params.row.applicantcategory,
     flex: 1,
@@ -112,9 +155,11 @@ const ProcessingTeamColumns = [
     headerName: "PAGES",
     headerAlign: "left",
     flex: 0.5,
-    valueGetter: (params) => parseInt(params.row.requestpagecount),
+    valueGetter: (params) => Number.parseInt(params.row.requestpagecount),
     renderCell: pagecountcellTooltipRender,
   },
+  optionalReceivedDateColumn,
+  ...additionalQueueColumns("processing"),
 ];
 
 const IntakeTeamColumns = [
@@ -123,13 +168,16 @@ const IntakeTeamColumns = [
     headerName: "FLAGS",
     headerAlign: "left",
     renderCell: displayQueueFlagIcons,
+    hideable: false,
   },
   {
     field: "axisRequestId",
     headerName: "ID NUMBER",
     headerAlign: "left",
     width: 160,
+    autoFitValue: getIDNumber,
     renderCell: cellTooltipRender,
+    hideable: false,
   },
   {
     field: "selectedMinistries",
@@ -161,7 +209,7 @@ const IntakeTeamColumns = [
     headerName: "APPLICANT NAME",
     headerAlign: "left",
     valueGetter: (params) =>
-      params.row.requestType == "proactive disclosure"
+      params.row.requestType === "proactive disclosure"
         ? null :
         getFullName(params.row.firstName, params.row.lastName),
     width: 180,
@@ -182,7 +230,7 @@ const IntakeTeamColumns = [
     headerName: "CATEGORY",
     headerAlign: "left",
     valueGetter: (params) =>
-      params.row.requestType == "proactive disclosure"
+      params.row.requestType === "proactive disclosure"
         ? params.row.proactivedisclosurecategory
         : params.row.applicantcategory,
     flex: 1,
@@ -222,6 +270,9 @@ const IntakeTeamColumns = [
     valueGetter: getReceivedDate,
     flex: 1,
   },
+  optionalCfrDueColumn,
+  optionalPagesColumn,
+  ...additionalQueueColumns("intake"),
 ];
 
 const FlexTeamColumns = [
@@ -230,20 +281,23 @@ const FlexTeamColumns = [
     headerName: "FLAGS",
     headerAlign: "left",
     renderCell: displayQueueFlagIcons,
+    hideable: false,
   },
   {
     field: "axisRequestId",
     headerName: "ID NUMBER",
     headerAlign: "left",
     width: 160,
+    autoFitValue: getIDNumber,
     renderCell: cellTooltipRender,
+    hideable: false,
   },
   {
     field: "applicantName",
     headerName: "APPLICANT NAME",
     headerAlign: "left",
     valueGetter: (params) =>
-      params.row.requestType == "proactive disclosure"
+      params.row.requestType === "proactive disclosure"
         ? "N/A" :
         getFullName(params.row.firstName, params.row.lastName),
     width: 180,
@@ -253,7 +307,7 @@ const FlexTeamColumns = [
     headerName: "CATEGORY",
     headerAlign: "left",
     valueGetter: (params) =>
-      params.row.requestType == "proactive disclosure"
+      params.row.requestType === "proactive disclosure"
         ? params.row.proactivedisclosurecategory
         : params.row.applicantcategory,
     flex: 1,
@@ -299,15 +353,19 @@ const FlexTeamColumns = [
     valueGetter: getReceivedDate,
     flex: 1,
   },
+  optionalExtensionsColumn,
+  optionalPagesColumn,
+  ...additionalQueueColumns("flex"),
 ];
 
 const OITeamColumns = [
   {
     field: "axisRequestId",
     headerName: "ID NUMBER",
+    hideable: false,
     minWidth: 160,
     headerAlign: "left",
-    valueGetter: (params) => params.row.requestType == "PD" && !params.row.axisRequestId ?
+    valueGetter: (params) => params.row.requestType === "PD" && !params.row.axisRequestId ?
       params.row.idNumber : params.row.axisRequestId
   },
   {
@@ -323,7 +381,7 @@ const OITeamColumns = [
     filterable: false,
     flex: 1,
     headerAlign: "left",
-    valueGetter: (params) => (params.row.requestType == "PD" || params.row.requestType == "proactive disclosure") ?
+    valueGetter: (params) => (params.row.requestType === "PD" || params.row.requestType === "proactive disclosure") ?
       params.row.reportperiod : null
   },
   {
@@ -363,39 +421,42 @@ const OITeamColumns = [
     headerName: "CATEGORY",
     flex: 1,
     headerAlign: "left",
-    valueGetter: (params) => params.row.requestType == "PD" ?
+    valueGetter: (params) => params.row.requestType === "PD" ?
       params.row.proactivedisclosurecategory : params.row.applicantType
   },
 ];
 
-const defaultTableInfo = {
-  sort: [{ field: "defaultSorting", sort: "asc" }],
+const defaultSort = [{ field: "defaultSorting", sort: "asc" }];
+
+// queueKey identifies the queue for saved column preferences (IMP-02).
+// Each supported catalog has its own persisted layout, including OI.
+const buildTableInfo = (columns, queueKey, sort = defaultSort) => ({
+  columns,
+  queueKey,
+  sort,
   noAssignedClassName: "not-assigned",
-};
+});
 
 const getTableInfo = (userGroups) => {
   if (!userGroups || isIntakeTeam(userGroups)) {
-    defaultTableInfo.columns = IntakeTeamColumns;
-    defaultTableInfo.sort = [{ field: "intakeSorting", sort: "asc" }];
-    return defaultTableInfo;
+    return buildTableInfo(IntakeTeamColumns, "intake", [
+      { field: "intakeSorting", sort: "asc" },
+    ]);
   }
 
   if (isProcessingTeam(userGroups)) {
-    defaultTableInfo.columns = ProcessingTeamColumns;
-    return defaultTableInfo;
+    return buildTableInfo(ProcessingTeamColumns, "processing");
   }
 
   if (isFlexTeam(userGroups)) {
-    defaultTableInfo.columns = FlexTeamColumns;
-    return defaultTableInfo;
+    return buildTableInfo(FlexTeamColumns, "flex");
   }
 
   if (isOITeam(userGroups)) {
-    defaultTableInfo.columns = OITeamColumns;
-    return defaultTableInfo;
+    return buildTableInfo(OITeamColumns, "oi");
   }
 
-  return defaultTableInfo;
+  return buildTableInfo(undefined, undefined);
 };
 
 export { getTableInfo };

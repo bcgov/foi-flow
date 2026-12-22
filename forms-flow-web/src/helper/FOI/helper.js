@@ -150,8 +150,33 @@ const addBusinessDaysExpanded = (dateText, days) => {
   const endYear = dayjs(startDate).add(1, "year").year();
   const holidays = getHolidayList(startYear, endYear);
   const expandedHolidays = expandHolidays(holidays);
+  return walkBusinessDays(startDate, days, expandedHolidays);
+};
+
+const calculateRecordsDueDate = (instant) => {
+  const pacific = parseBusinessDateTime(instant);
+  if (!pacific) return "";
+
+  const start = dayjs(pacific.format("YYYY-MM-DD"));
+  const holidays = getHolidayList(start.year(), start.year() + 1)
+    .filter(holiday => holiday.type === "public");
+  // Reserve weekdays first. Weekend holidays take the next free weekday,
+  // so Easter observes Monday and consecutive weekend holidays do not overlap.
+  const observed = holidays.filter(holiday => businessDay(holiday.date));
+  for (const holiday of holidays) {
+    if (businessDay(holiday.date)) continue;
+    let date = dayjs(holiday.date);
+    do {
+      date = date.add(1, "day");
+    } while (!isBusinessDay(date, observed));
+    observed.push({ ...holiday, date: date.format("YYYY-MM-DD") });
+  }
+  return walkBusinessDays(start, 10, observed);
+};
+
+const walkBusinessDays = (startDate, days, expandedHolidays) => {
   let businessDays = 0;
-  let calcDate = dayjs(dateText);
+  let calcDate = startDate;
   
   while (businessDays < days) {
     calcDate = calcDate.add(1, 'day');
@@ -824,5 +849,6 @@ export {
   getIAOTagList,
   isNotMinistryGroup,
   addBusinessDaysExpanded,
+  calculateRecordsDueDate,
   removeBusinessDaysExpanded,
 };

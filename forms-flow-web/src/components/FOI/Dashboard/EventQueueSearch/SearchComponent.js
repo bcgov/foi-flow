@@ -17,8 +17,6 @@ import { addYears } from "../utils";
 import { makeStyles } from "@material-ui/core/styles";
 
 const DEFAULT_PAGE_SIZE = 100;
-const ITEM_HEIGHT = 48;
-const ITEM_PADDING_TOP = 8;
 
 const useStyles = makeStyles((_theme) => ({
   search: {
@@ -93,7 +91,7 @@ const EventQueueSearch = ({ userDetail }) => {
   }
 
   return (
-    <Grid item container xs={12} >
+    <Grid item container xs={12} className="foi-queue-search-controls">
       <Grid item xs={12}>
         <Paper component={Grid} sx={{ display: "flex", width: "100%", backgroundColor: "#F9FBFD", border: "1px solid #38598A" }} alignItems="flex-start" direction="row" container>
           <Grid item xs={6} container direction="row" spacing={2} className={classes.searchBody}>
