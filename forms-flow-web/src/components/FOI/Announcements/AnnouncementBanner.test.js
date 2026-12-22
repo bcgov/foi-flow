@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import AnnouncementBanner from "./AnnouncementBanner";
 import { isSafeAnnouncementUrl, parseAnnouncementLink } from "./announcementLink";
 import {
@@ -135,6 +135,19 @@ describe("Announcement selection", () => {
 });
 
 describe("Announcement banner", () => {
+  const toggleNotice = async (title) => {
+    const summary = screen.getByText(title).closest("summary");
+    const details = summary.closest("details");
+    // Native details dispatches toggle asynchronously after the click.
+    await act(async () => {
+      const toggled = new Promise(resolve =>
+        details.addEventListener("toggle", resolve, { once: true })
+      );
+      fireEvent.click(summary);
+      await toggled;
+    });
+  };
+
   test("renders nothing when no announcements are active", () => {
     const { container } = render(
       <AnnouncementBanner announcements={[]} />
@@ -161,22 +174,87 @@ describe("Announcement banner", () => {
     ).not.toBeNull();
   });
 
-  test("makes additional announcements accessible", () => {
-    render(
-      <AnnouncementBanner
-        announcements={[
-          createAnnouncement(),
-          createAnnouncement({
-            id: "notice-2",
-            title: "Additional service notice",
-          }),
-        ]}
-      />
-    );
+  test("a single notice keeps its title and hides the body, update time and link together", async () => {
+    const notice = createAnnouncement({
+      source: "admin", version: 2, updatedAt: "2026-12-09T20:00:00Z",
+      linkText: "Maintenance schedule", linkUrl: "https://www.example.com/schedule",
+    });
+    render(<AnnouncementBanner announcements={[notice]} />);
+    const message = screen.getByText(notice.message);
+    const updated = screen.getByText(/Updated/);
+    const link = screen.getByRole("link");
+    expect(message).toBeVisible();
+    await toggleNotice(notice.title);
+    expect(screen.getByText(notice.title)).toBeVisible();
+    expect(message).not.toBeVisible();
+    expect(updated).not.toBeVisible();
+    expect(link).not.toBeVisible();
+    await toggleNotice(notice.title);
+    expect(message).toBeVisible();
+    expect(updated).toBeVisible();
+    expect(link).toBeVisible();
+  });
 
-    expect(
-      screen.getByText("1 additional service announcement")
-    ).not.toBeNull();
+  test("shows every title and toggles same-ID notices from the two feeds independently", async () => {
+    const first = createAnnouncement({ source: "emergency" });
+    const other = createAnnouncement({
+      source: "admin", version: 2, severity: "critical",
+      title: "Package delays", message: "Avoid duplicate submissions.",
+    });
+    render(<AnnouncementBanner announcements={[first, other]} />);
+    const firstBody = screen.getByText(first.message);
+    const otherBody = screen.getByText(other.message);
+    expect(screen.getByLabelText("Service disruption: Package delays")).toBeVisible();
+    expect(firstBody).toBeVisible();
+    expect(otherBody).not.toBeVisible();
+    await toggleNotice(other.title);
+    expect(firstBody).toBeVisible();
+    expect(otherBody).toBeVisible();
+    await toggleNotice(first.title);
+    expect(firstBody).not.toBeVisible();
+    expect(otherBody).toBeVisible();
+    await toggleNotice(other.title);
+    expect(otherBody).not.toBeVisible();
+    expect(screen.getByText(first.title)).toBeVisible();
+    expect(screen.getByText(other.title)).toBeVisible();
+  });
+
+  test("polling and a new priority notice preserve a reader's choice across reordering", async () => {
+    const original = createAnnouncement({ source: "admin", version: 4 });
+    const incoming = createAnnouncement({
+      id: "urgent", source: "emergency", title: "Login outage", message: "Login is unavailable.",
+    });
+    const view = render(<AnnouncementBanner announcements={[original]} />);
+    await toggleNotice(original.title);
+    view.rerender(<AnnouncementBanner announcements={[{ ...original }]} />);
+    expect(screen.getByText(original.message)).not.toBeVisible();
+    view.rerender(<AnnouncementBanner announcements={[incoming, { ...original }]} />);
+    expect(screen.getByText(incoming.message)).toBeVisible();
+    expect(screen.getByText(original.message)).not.toBeVisible();
+    view.rerender(<AnnouncementBanner announcements={[original]} />);
+    expect(screen.getByText(original.message)).not.toBeVisible();
+    view.rerender(<AnnouncementBanner announcements={[{ ...original, version: 5 }]} />);
+    expect(screen.getByText(original.message)).toBeVisible();
+  });
+
+  test("only changes to the collapsed emergency notice reset its choice", async () => {
+    const notice = createAnnouncement({ source: "emergency" });
+    const other = createAnnouncement({ id: "another", source: "emergency", title: "Other", message: "Other text" });
+    const view = render(<AnnouncementBanner announcements={[notice, other]} />);
+    await toggleNotice(notice.title);
+    view.rerender(<AnnouncementBanner announcements={[{ ...notice }, { ...other, message: "Updated" }]} />);
+    expect(screen.getByText(notice.message)).not.toBeVisible();
+    view.rerender(<AnnouncementBanner announcements={[{ ...notice, message: "New instructions" }, other]} />);
+    expect(screen.getByText("New instructions")).toBeVisible();
+    expect(screen.getByText(other.message)).not.toBeVisible();
+  });
+
+  test("an untouched second notice opens when it becomes the only notice", () => {
+    const next = createAnnouncement({ id: "next", title: "Next", message: "Next message" });
+    const view = render(<AnnouncementBanner announcements={[createAnnouncement(), next]} />);
+    expect(screen.getByText(next.message)).not.toBeVisible();
+    view.rerender(<AnnouncementBanner announcements={[next]} />);
+    expect(screen.getByText(next.message)).toBeVisible();
   });
 
   test("renders message content as text rather than HTML", () => {
@@ -219,12 +297,6 @@ test("link contract accepts HTTPS DNS names and rejects unsafe or ambiguous addr
   expect(parseAnnouncementLink({linkText: null, linkUrl: null})).toEqual({});
   expect(() => parseAnnouncementLink({linkText: "Details"})).toThrow();
   expect(() => parseAnnouncementLink({linkText: "x".repeat(121), linkUrl: "https://example.com"})).toThrow();
-});
-
-
-test("signposts additional critical announcements without changing source priority", () => {
-  render(<AnnouncementBanner announcements={[createAnnouncement({source: "emergency", severity: "info"}), createAnnouncement({id: "critical", source: "admin", severity: "critical"})]}/>);
-  expect(screen.getByText(/1 additional service announcement.*1 critical/)).toBeInTheDocument();
 });
 
 

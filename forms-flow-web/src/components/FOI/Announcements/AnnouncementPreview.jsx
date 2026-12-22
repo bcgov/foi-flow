@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import AnnouncementBanner from "./AnnouncementBanner";
 import { selectActiveAnnouncements } from "./announcementUtils";
@@ -31,6 +31,7 @@ const setLayoutProperty = (root, name, value) => {
 const AnnouncementPreview = ({ adminAnnouncements = [] }) => {
   const { pathname } = useLocation();
   const bannerRef = useRef(null);
+  const [primaryExpanded, setPrimaryExpanded] = useState(true);
 
   const supportedRoute = isSupportedRoute(pathname);
 
@@ -166,7 +167,7 @@ const AnnouncementPreview = ({ adminAnnouncements = [] }) => {
   return (
     <>
       <span className="sr-only" role="status" aria-live="polite">
-        {announcements[0]
+        {primaryExpanded && announcements[0]
           ? `${announcements[0].title}. ${announcements[0].message}`
           : ""}
       </span>
@@ -176,7 +177,10 @@ const AnnouncementPreview = ({ adminAnnouncements = [] }) => {
           ref={bannerRef}
           className="foi-announcement-poc"
         >
-          <AnnouncementBanner announcements={announcements} />
+          <AnnouncementBanner
+            announcements={announcements}
+            onPrimaryExpandedChange={setPrimaryExpanded}
+          />
         </div>
       )}
     </>

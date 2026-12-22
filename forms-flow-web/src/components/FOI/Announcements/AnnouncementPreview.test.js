@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import { Link, MemoryRouter } from "react-router-dom";
 import AnnouncementPreview from "./AnnouncementPreview";
@@ -215,4 +216,17 @@ test("admin notices display independently when emergency feed is empty", () => {
   renderCombined([adminNotice]);
   expect(screen.getByText(adminNotice.title)).toBeInTheDocument();
   expect(root).toHaveClass("foi-announcement-poc-active");
+});
+
+test("the live status hides a collapsed message and announces a revised priority notice", async () => {
+  const view = renderAt("/foi/dashboard");
+  const status = screen.getByRole("status");
+  expect(status).toHaveTextContent(notice.message);
+  fireEvent.click(screen.getByText(notice.title));
+  await waitFor(() => expect(status).toBeEmptyDOMElement());
+  expect(screen.getByText(notice.title)).toBeVisible();
+  useEmergencyAnnouncements.mockReturnValue([{ ...notice, message: "Service restored." }]);
+  view.rerender(tree("/foi/dashboard"));
+  expect(status).toHaveTextContent("Service restored.");
+  expect(screen.getByText("Service restored.")).toBeVisible();
 });
