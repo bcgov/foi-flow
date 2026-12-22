@@ -64,6 +64,8 @@ const API = {
   FOI_HISTORICAL_SEARCH_API: `${FOI_HISTORICAL_API_URL}/api/advancedsearch`,
 
   FOI_GET_PROGRAMAREADIVISIONS: `${FOI_BASE_API_URL}/api/foiadmin/divisions`,
+  FOI_ADMIN_ANNOUNCEMENTS: `${FOI_BASE_API_URL}/api/foiadmin/announcements`,
+  FOI_ACTIVE_ANNOUNCEMENTS: `${FOI_BASE_API_URL}/api/announcements/active`,
   FOI_POST_PROGRAMAREADIVISION: `${FOI_BASE_API_URL}/api/foiadmin/division`,
   FOI_PUT_PROGRAMAREADIVISIONS: `${FOI_BASE_API_URL}/api/foiadmin/division/<divisionid>`,
   FOI_DELETE_PROGRAMAREADIVISIONS: `${FOI_BASE_API_URL}/api/foiadmin/division/<divisionid>/disable`,

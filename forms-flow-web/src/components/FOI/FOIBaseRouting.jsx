@@ -6,13 +6,22 @@ import "react-toastify/dist/ReactToastify.css";
 import FOIAuthenticateRouting from "./FOIAuthenticateRouting";
 import FOIUnAuthenticateRouting from "./FOIUnAuthenticateRouting";
 import FOIDocumentViewRouting from "./FOIDocumentViewRouting";
+import AnnouncementDelivery from "./Announcements/AnnouncementDelivery";
+import AnnouncementErrorBoundary, { FOIRouteUnavailable } from "./Announcements/AnnouncementErrorBoundary";
+import { announcementFeatureEnabled } from "../../constants/FOI/announcementConfig";
 
 const FOIBaseRouting = React.memo(({store}) => {
     return (
       <>
               
               <ToastContainer theme="colored"/>
-              <Switch>
+              {announcementFeatureEnabled && (
+                <AnnouncementErrorBoundary>
+                  <AnnouncementDelivery />
+                </AnnouncementErrorBoundary>
+              )}
+              <AnnouncementErrorBoundary fallback={<FOIRouteUnavailable />}>
+                <Switch>
 
                 <Route path="/foi">
                     <FOIAuthenticateRouting store={store} />
@@ -27,7 +36,8 @@ const FOIBaseRouting = React.memo(({store}) => {
                     <FOIUnAuthenticateRouting store={store}/>
                 </Route>
 
-              </Switch>   
+                </Switch>
+              </AnnouncementErrorBoundary>
         
       </>
     );
