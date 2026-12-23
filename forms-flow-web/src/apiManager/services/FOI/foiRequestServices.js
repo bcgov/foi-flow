@@ -1,3 +1,4 @@
+import { queueColumnParams } from "../../../constants/FOI/queueFlags";
 import {
   httpPOSTRequest,
   httpGETRequest,
@@ -6,6 +7,7 @@ import {
 import API from "../../endpoints";
 import {
   setFOIRequestList,
+  setQueuePage,
   serviceActionError,
   setFOILoader,
   setFOIRequestDetail,
@@ -21,6 +23,7 @@ import {
 import { fetchFOIAssignedToList, fetchFOIMinistryAssignedToList, fetchFOIProcessingTeamList } from "./foiMasterDataServices";
 import { catchError, fnDone} from './foiServicesUtil';
 import UserService from "../../../services/UserService";
+import { captureSession } from "../../../services/sessionOwnership";
 import { replaceUrl } from "../../../helper/FOI/helper";
 import { persistRequestFieldsNotInAxis } from "../../../components/FOI/FOIRequest/utils";
 import { StateEnum } from "../../../constants/FOI/statusEnum";
@@ -48,67 +51,92 @@ export const fetchFOIRequestList = () => {
   };
 };
 
-// Queue search, paging and filter changes can complete out of order.
-const latestIaoPage = new WeakMap();
-const latestMinistryPage = new WeakMap();
+const queueId = value => Number.isSafeInteger(value) && value > 0;
+const queueText = value => typeof value === "string" && value.trim().length > 0;
 
-const queueColumnParams = selection => ({
-  ...(selection?.states?.length ? { queueStates: selection.states } : {}),
-  ...(selection?.types?.length ? { queueTypes: selection.types } : {})
-});
+const validQueueRow = (row, ministry, oi) => {
+  if (!queueId(row?.id) || !queueText(row.currentState) ||
+      !queueText(row.requestType) || !queueText(row.idNumber)) return false;
+  const proactive = row.requestType === (oi ? "PD" : "proactive disclosure");
+  const rawNumber = row.idNumber === "U-00" + row.id;
+  const raw = !ministry && !oi && row.ministryrequestid === undefined && rawNumber;
+  const blankAxis = row.axisRequestId === "" || row.axisRequestId === null;
+  if (!queueText(row.axisRequestId) && !(blankAxis && (raw || proactive))) return false;
 
-export const fetchFOIRequestListByPage = (
+  // Missing Ministry IDs select the raw review route. Only raw results can
+  // omit this ID. Open Information explicitly returns null for raw filings.
+  if (queueId(row.ministryrequestid) || raw) return true;
+  return oi && proactive && row.ministryrequestid === null && (rawNumber || row.idNumber === row.axisRequestId);
+};
+
+// A failed or incomplete response must never look like an empty page.
+const validQueuePage = (result, page, size, ministry, oi) => {
+  const { data, meta } = result || {};
+  return Array.isArray(data) && meta?.page === page &&
+    Number.isSafeInteger(meta.total) && meta.total >= 0 && meta.pages === Math.ceil(meta.total / size) &&
+    data.length === Math.max(0, Math.min(size, meta.total - (page - 1) * size)) &&
+    data.every(row => validQueueRow(row, ministry, oi));
+};
+
+// One dashboard is mounted per store. Its page owns any subsequent assignment lookup.
+const latestPage = new WeakMap();
+
+const fetchQueuePage = ministry => (
   page = 1,
   size = 10,
   sort = [{ field: "defaultSorting", sort: "asc" }],
   filters = null,
   keyword = null,
   additionalFilter = "All",
-  userID = null, columnFilters = null
-) => {
-  let sortingItems = [];
-  let sortingOrders = [];
-  sort.forEach((item) => {
-    sortingItems.push(item.field);
-    sortingOrders.push(item.sort);
-  });
+  userID = null,
+  columnFilters = null,
+  scope
+) => (dispatch, getState) => {
+  const { user } = getState();
+  const username = user?.userDetail?.preferred_username;
+  if (!user?.isAuthenticated || !user.isAuthorized || !username || (userID && userID !== username)) return;
 
-  return (dispatch) => {
-    const request = {};
-    latestIaoPage.set(dispatch, request);
-    dispatch(setFOILoader(true));
-    httpGETRequest(
-      API.FOI_GET_REQUESTS_PAGE_API,
-      {
-        page: page,
-        size: size,
-        sortingitems: sortingItems,
-        sortingorders: sortingOrders,
-        filters: filters,
-        ...queueColumnParams(columnFilters),
-        keyword: keyword,
-        additionalfilter: additionalFilter,
-        userid: userID,
-      },
-      UserService.getToken()
-    )
-      .then((res) => {
-        if (latestIaoPage.get(dispatch) !== request) return;
-        if (res.data) {
-          dispatch(clearRequestDetails({}));
-          dispatch(setFOIRequestList(res.data));
-          dispatch(setFOILoader(false));
-        } else {
-          dispatch(serviceActionError(res));
-          throw new Error("Error in fetching dashboard data for IAO");
-        }
-      })
-      .catch((error) => {
-        if (latestIaoPage.get(dispatch) !== request) return;
-        catchError(error, dispatch);
-      });
+  const ownsSession = captureSession(getState);
+  if (!ownsSession()) return;
+  const request = {};
+  latestPage.set(dispatch, request);
+  const current = error => latestPage.get(dispatch) === request && ownsSession(error);
+
+  dispatch(setQueuePage({ status: "pending", scope, ministry }));
+  const url = ministry ? API.FOI_GET_MINISTRY_REQUESTS_PAGE_API : API.FOI_GET_REQUESTS_PAGE_API;
+  httpGETRequest(url, {
+    page, size,
+    sortingitems: sort.map(item => item.field),
+    sortingorders: sort.map(item => item.sort),
+    filters,
+    ...queueColumnParams(columnFilters),
+    keyword, additionalfilter: additionalFilter, userid: userID
+  }, UserService.getToken())
+    .then(({ data, status }) => {
+      if (!current()) return;
+      const oi = !ministry && (scope?.queueKey === "oi" || user.userDetail.groups?.includes("/OI Team"));
+      if (status !== 200 || !validQueuePage(data, page, size, ministry, oi)) throw new Error("Invalid queue page");
+      dispatch(ministry ? clearMinistryViewRequestDetails({}) : clearRequestDetails({}));
+      if (!current()) return;
+      dispatch(setQueuePage({ status: "loaded", scope, data, ministry }));
+      const code = ministry && data.data?.[0]?.bcgovcode;
+      if (code && current()) dispatch(fetchFOIMinistryAssignedToList(code, undefined, current));
+    })
+    .catch(error => {
+      if (!current(error)) return;
+      dispatch(serviceActionError(error));
+      if (current()) dispatch(setQueuePage({ status: "failed", scope, ministry }));
+    });
+
+  return () => {
+    if (!current()) return;
+    latestPage.delete(dispatch);
+    dispatch(setQueuePage({ status: "retired", ministry }));
   };
 };
+
+export const fetchFOIRequestListByPage = fetchQueuePage(false);
+export const fetchFOIMinistryRequestListByPage = fetchQueuePage(true);
 
 export const fetchFOIMinistryRequestList = () => {
   return (dispatch) => {
@@ -131,51 +159,6 @@ export const fetchFOIMinistryRequestList = () => {
         }
       })
       .catch((error) => {        
-        catchError(error, dispatch);
-      });
-  };
-};
-
-export const fetchFOIMinistryRequestListByPage = (page = 1, size = 10, sort = [{field:'defaultSorting', sort:'asc'}], filters = null, keyword = null, additionalFilter = 'All', userID = null, columnFilters = null) => {
-  let sortingItems = [];
-  let sortingOrders = [];
-  sort.forEach((item)=>{
-    sortingItems.push(item.field);
-    sortingOrders.push(item.sort);
-  });
-
-  return (dispatch) => {
-    const request = {};
-    latestMinistryPage.set(dispatch, request);
-    httpGETRequest(
-          API.FOI_GET_MINISTRY_REQUESTS_PAGE_API,
-          {
-            "page": page,
-            "size": size,
-            "sortingitems": sortingItems,
-            "sortingorders": sortingOrders,
-            "filters": filters,
-            ...queueColumnParams(columnFilters),
-            "keyword": keyword,
-            "additionalfilter": additionalFilter,
-            "userid": userID
-          },
-          UserService.getToken())
-      .then((res) => {
-        if (latestMinistryPage.get(dispatch) !== request) return;
-        if (res.data) {
-          dispatch(clearMinistryViewRequestDetails({}));
-          dispatch(setFOIMinistryRequestList(res.data));
-          dispatch(setFOILoader(false));
-          if (res.data?.data[0]?.bcgovcode)
-            dispatch(fetchFOIMinistryAssignedToList(res.data.data[0].bcgovcode));     
-        } else {
-          dispatch(serviceActionError(res));
-          throw new Error("Error in fetching dashboard data for IAO");
-        }
-      })
-      .catch((error) => {
-        if (latestMinistryPage.get(dispatch) !== request) return;
         catchError(error, dispatch);
       });
   };

@@ -51,6 +51,36 @@ class FOIUserPreference(db.Model):
         )
 
     @classmethod
+    def merge(cls, userid, schema_version, apply_edit):
+        """Read, reconcile and write this user's row in one transaction."""
+        table = cls.__table__
+        locked = db.session.query(cls).filter_by(userid=userid).populate_existing().with_for_update()
+        try:
+            row = locked.one_or_none()
+            if row is None:
+                # A missing row cannot be locked. If another writer won the
+                # first insert, reapply to its document under the same lock.
+                preferences = apply_edit({})
+                insert = pg_insert(table).values(
+                    userid=userid, preferences=preferences, schema_version=schema_version
+                ).on_conflict_do_nothing(index_elements=[table.c.userid]).returning(table.c.userid)
+                if db.session.execute(insert).scalar() is not None:
+                    db.session.commit()
+                    return preferences
+                row = locked.one()
+
+            if row.schema_version != schema_version or not isinstance(row.preferences, dict):
+                raise ValueError("Incompatible stored preference document")
+            preferences = apply_edit(row.preferences)
+            row.preferences = preferences
+            row.updated_at = datetime.now()
+            db.session.commit()
+            return preferences
+        except Exception:
+            db.session.rollback()
+            raise
+
+    @classmethod
     def _build_upsert_statement(cls, userid, preferences, schema_version):
         # A single PostgreSQL statement avoids a race when two sessions
         # create a user's first preference document concurrently.

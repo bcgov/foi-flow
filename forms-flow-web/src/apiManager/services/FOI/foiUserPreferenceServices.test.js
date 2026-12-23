@@ -199,7 +199,7 @@ describe("foiUserPreferenceServices", () => {
   });
 
 
-  test("saves queue page size with the whole preference document", async () => {
+  test("sends only the queue page size and preserves the local preference document", async () => {
     const currentPreferences = {
       schemaVersion: 1,
       preferences: {
@@ -230,10 +230,9 @@ describe("foiUserPreferenceServices", () => {
       );
 
     expect(httpPUTRequest).toHaveBeenCalledWith(
-      API.FOI_USER_PREFERENCES,
-      expect.objectContaining({
-        schemaVersion: 1
-      })
+      `${API.FOI_USER_PREFERENCES}/queue`,
+      { schemaVersion: 1, preferences: { requestQueue: { pageSize: 50 } } },
+      undefined, true, 15000
     );
 
     const sentDocument =
@@ -244,7 +243,7 @@ describe("foiUserPreferenceServices", () => {
     ).toBe(50);
 
     expect(
-      sentDocument.preferences.exampleSetting
+      saved.preferences.exampleSetting
     ).toBe("preserved");
 
     expect(

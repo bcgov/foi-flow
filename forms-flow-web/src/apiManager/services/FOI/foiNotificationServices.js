@@ -9,16 +9,20 @@ import {
   import{
     setFOINotifications,
   } from "../../../actions/FOI/foiNotificationActions"
+  import { captureSession } from "../../../services/sessionOwnership";
   import UserService from "../../../services/UserService";
   import { replaceUrl } from "../../../helper/FOI/helper"; 
   import {fnDone} from './foiServicesUtil';
 
   
-  export const fetchFOINotifications = (...rest) => {
-    const done = fnDone(rest);
-    return (dispatch) => {
+  export const fetchFOINotifications = (done = () => {}, active = () => true) => {
+    return (dispatch, getState) => {
+      const ownsSession = captureSession(getState);
+      const current = error => active() && ownsSession(error);
+      if (!current()) return;
       httpGETRequest(API.FOI_GET_NOTIFICATIONS, {}, UserService.getToken())
         .then((res) => {
+          if (!current()) return;
           if (res.data) {
             dispatch(setFOINotifications(res.data));
             done(null, res.data);
@@ -27,6 +31,7 @@ import {
           }
         })
         .catch((error) => {
+          if (!current(error)) return;
           dispatch(serviceActionError(error));
           done(error);
         });
@@ -50,9 +55,12 @@ import {
         idNumber
       ), "<notificationId>", notificationId);
     }
-    return (dispatch) => {
+    return (dispatch, getState) => {
+      const current = captureSession(getState);
+      if (!current()) return;
       httpDELETERequest(apiUrl, UserService.getToken())
         .then((res) => {
+          if (!current()) return;
           dispatch(fetchFOINotifications());
           if (res.data) {
             done(null, res.data);
@@ -62,6 +70,7 @@ import {
           }
         })
         .catch((error) => {
+          if (!current(error)) return;
           dispatch(serviceActionError(error));
           done(error);
         });

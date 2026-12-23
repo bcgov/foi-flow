@@ -8,6 +8,7 @@ import FormControlLabel from "@mui/material/FormControlLabel";
 import Popover from "@mui/material/Popover";
 import FilterList from "@mui/icons-material/FilterList";
 import QueueHint from "./QueueHint";
+import { activeFlags, pickFlags, queueFlags } from "../../../constants/FOI/queueFlags";
 import { StateEnum } from "../../../constants/FOI/statusEnum";
 
 const states = [...new Set(Object.entries(StateEnum)
@@ -87,7 +88,7 @@ function fittingChoices(row) {
 
 function AppliedChoices({ stateLabel, value, onRemove, onOpen, onClear, trigger }) {
   const row = useRef(null);
-  const count = value.states.length + value.types.length;
+  const count = value.states.length + value.types.length + activeFlags(value).length;
   const [limit, setLimit] = useState(count);
   const visible = Math.min(limit, count);
   const remaining = count - visible;
@@ -132,15 +133,19 @@ function AppliedChoices({ stateLabel, value, onRemove, onOpen, onClear, trigger 
     };
   }, [count, trigger, value]);
 
-  const choices = (group, start) => value[group].map((name, index) =>
+  const flags = activeFlags(value);
+  const flagLabels = flags.map(key => queueFlags[key] + (value[key] ? ": Yes" : ": No"));
+  const flagStart = value.states.length + value.types.length;
+  const choices = (group, start, names = value[group]) => names.map((name, index) =>
     <button type="button" key={group + name} data-choice={start + index} className="foi-filter-chip foi-filter-choice"
       aria-label={"Remove " + name} aria-hidden={start + index >= visible || undefined}
-      tabIndex={start + index >= visible ? -1 : 0} onClick={() => onRemove(group, name)}>
+      tabIndex={start + index >= visible ? -1 : 0} onClick={() => onRemove(group, group === "flags" ? flags[index] : name)}>
       {name}<span aria-hidden="true">×</span>
     </button>
   );
   const overflow = remaining > 0 && <>
     <FilterPreview label={stateLabel} choices={value.states.slice(visible)} />
+    <FilterPreview label="Flags" choices={flagLabels.slice(Math.max(0, visible - flagStart))} />
     <FilterPreview label="Type" choices={value.types.slice(Math.max(0, visible - value.states.length))} />
   </>;
   return (
@@ -148,6 +153,7 @@ function AppliedChoices({ stateLabel, value, onRemove, onOpen, onClear, trigger 
       role="group" aria-label="Applied filters">
       {choices("states", 0)}
       {choices("types", value.states.length)}
+      {choices("flags", flagStart, flagLabels)}
       {/* One width sample per digit length, using tabular numerals. */}
       {Array.from({ length: String(count).length }, (_, i) =>
         <span key={i} className="foi-filter-chip foi-filter-sample" aria-hidden="true"
@@ -163,7 +169,7 @@ function AppliedChoices({ stateLabel, value, onRemove, onOpen, onClear, trigger 
   );
 }
 
-function QueueColumnFilters({ value, onApply, stateLabel, selection }) {
+function QueueColumnFilters({ flagsEnabled, value, onApply, stateLabel, selection }) {
   const [anchor, setAnchor] = useState(null);
   const [draft, setDraft] = useState(empty);
   const trigger = useRef(null);
@@ -174,9 +180,15 @@ function QueueColumnFilters({ value, onApply, stateLabel, selection }) {
   };
   const remove = (group, choice) => {
     trigger.current?.focus();
+    if (group === "flags") {
+      const next = { ...value };
+      delete next[choice];
+      onApply(next);
+      return;
+    }
     onApply({ ...value, [group]: value[group].filter(option => option !== choice) });
   };
-  const count = value.states.length + value.types.length;
+  const count = value.states.length + value.types.length + activeFlags(value).length;
   return <>
     <Button ref={trigger} variant="outlined" size="small" sx={blue} startIcon={<FilterList />}
       aria-haspopup="dialog" aria-expanded={Boolean(anchor)} onClick={open}>
@@ -188,7 +200,7 @@ function QueueColumnFilters({ value, onApply, stateLabel, selection }) {
     )}
     {selection.error && <Box role="alert" sx={{ display: "flex", alignItems: "center", gap: "6px" }}>
       Filters could not be saved.
-      <Button size="small" sx={blue} onClick={selection.retry}>Retry filters</Button>
+      <Button size="small" sx={blue} onClick={() => { trigger.current?.focus(); selection.retry(); }}>Retry filters</Button>
     </Box>}
     <Popover open={Boolean(anchor)} anchorEl={anchor} onClose={close}
       anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
@@ -200,6 +212,23 @@ function QueueColumnFilters({ value, onApply, stateLabel, selection }) {
         <SelectionGroup label="Type" options={types} selected={draft.types}
           onChange={next => setDraft({ ...draft, types: next })} />
       </div>
+      {flagsEnabled && <div className="foi-queue-flags">
+        {Object.entries(queueFlags).map(([key, label]) => (
+          <label key={key}>{label}
+            <select aria-label={label} value={String(draft[key] ?? "")}
+              onChange={event => {
+                const next = { ...draft };
+                if (event.target.value === "") delete next[key];
+                else next[key] = event.target.value === "true";
+                setDraft(next);
+              }}>
+              <option value="">All</option>
+              <option value="true">Yes</option>
+              <option value="false">No</option>
+            </select>
+          </label>
+        ))}
+      </div>}
       <div className="foi-filter-actions">
         <Button sx={blue} onClick={() => setDraft(empty)}>Deselect all</Button>
         <Button sx={blue} onClick={close}>Cancel</Button>
@@ -215,19 +244,20 @@ function QueueColumnFilters({ value, onApply, stateLabel, selection }) {
 const validChoices = (values, options) => Array.isArray(values)
   ? [...new Set(values.filter(value => options.includes(value)))] : [];
 
-export function useQueueColumnFilters({ enabled, account, queueKey, requestFilter, onPageChange, preferences }) {
+export function useQueueColumnFilters({ flagsEnabled = false, enabled, account, queueKey, requestFilter, onPageChange, preferences }) {
   const scope = JSON.stringify([account, queueKey, requestFilter]);
   const selection = useQueueViewSetting(scope, account, preferences?.savedColumnFilters, preferences?.saveColumnFilters);
   const key = JSON.stringify(enabled ? {
     states: validChoices(selection.value?.states, states),
-    types: validChoices(selection.value?.types, types)
+    types: validChoices(selection.value?.types, types),
+    ...(flagsEnabled ? pickFlags(selection.value) : {})
   } : empty);
   const columnFilters = useMemo(() => JSON.parse(key), [key]);
   const apply = value => {
     selection.change(value);
     onPageChange(0);
   };
-  const filterControl = enabled ? <QueueColumnFilters key={scope} value={columnFilters} onApply={apply}
+  const filterControl = enabled ? <QueueColumnFilters flagsEnabled={flagsEnabled} key={scope + flagsEnabled} value={columnFilters} onApply={apply}
     selection={selection} stateLabel={queueKey === "ministry" ? "Request State" : "Current State"} /> : null;
   return { columnFilters, filterControl };
 }

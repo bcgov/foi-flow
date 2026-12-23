@@ -13,7 +13,8 @@ export const useScopedQueueEdit = (scope, owner) => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  const getEdit = useCallback(() => store.edits.get(scope) || null, [store, scope]);
+  const getEdit = useCallback(() =>
+    mounted.current && cache.current === store ? store.edits.get(scope) || null : null, [store, scope]);
   const setEdit = useCallback((value) => {
     if (!mounted.current || cache.current !== store) return;
     if (value === null) store.edits.delete(scope);

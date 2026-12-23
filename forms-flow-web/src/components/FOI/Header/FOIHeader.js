@@ -5,6 +5,7 @@ import {useDispatch, useSelector} from "react-redux";
 import "./foiheader.scss";
 import { Container } from "@material-ui/core";
 import UserService from "../../../services/UserService";
+import { captureSession } from "../../../services/sessionOwnership";
 import logo from "../../../assets/FOI/images/logo-banner.png";
 import {push} from "connected-react-router";
 import Popup from 'reactjs-popup';
@@ -39,43 +40,47 @@ const openModal = (coordinates) => {
 }
 const [messageData, setMessageData] = useState([]);
 let foiNotifications = useSelector(state=> state.notifications.foiNotifications);
-const [socket, setSocket] = useState(null);
 
 const userGroups = user?.groups?.map(group => group.slice(1));
 isMinistry = isMinistryLogin(userGroups);
 ministryCode = getMinistryCode(userGroups);
 isAdmin = isFoiAdmin(userGroups);
 
-useEffect(() => {   
-  if(!unauthorized && isAuthenticated){
-    setFOIAssignedToListLoader(true);
-    dispatch(fetchFOIFullAssignedToList());
-    dispatch(fetchFOINotifications());  
-	const options = {
-      reconnectionDelay:SOCKETIO_RECONNECTION_DELAY?SOCKETIO_RECONNECTION_DELAY:20000,
-      reconnectionDelayMax:SOCKETIO_RECONNECTION_DELAY_MAX?SOCKETIO_RECONNECTION_DELAY_MAX :30000,
-      path:'/api/v1/socket.io',
-      transports: ['websocket'],
-      auth: { "userid": user.preferred_username , "rkey": SOCKETIO_CONNECT_NONCE, "x-jwt-token": UserService.getToken() }
-    };
-    setSocket(io.connect(SOCKETIO_CONNECT_URL, options));
-    setInterval(() => {
-      dispatch(fetchFOINotifications());
-    }, 900000);
-  }
-},[]);
-
-
-useEffect(() => {    
-    socket?.on(user.preferred_username, data => {
-     if(data.action === 'delete'){
-      setMessageData((oldMessageData) => oldMessageData.filter((msg) => msg.notificationid !== data.notificationid))
-     }
-     else{
-      setMessageData(oldMessageData => [data, ...oldMessageData])
-     }
-    });
-  },[socket]);
+const queueSession = useSelector(state => state.foiRequests.queueSession);
+const username = user?.preferred_username;
+useEffect(() => {
+  if (unauthorized || !isAuthenticated || !username) return;
+  const current = captureSession();
+  if (!current()) return;
+  let mounted = true;
+  const active = () => mounted;
+  dispatch(setFOIAssignedToListLoader(true));
+  dispatch(fetchFOIFullAssignedToList(undefined, active));
+  const socket = io.connect(SOCKETIO_CONNECT_URL, {
+    reconnectionDelay: SOCKETIO_RECONNECTION_DELAY || 20000,
+    reconnectionDelayMax: SOCKETIO_RECONNECTION_DELAY_MAX || 30000,
+    path: '/api/v1/socket.io',
+    transports: ['websocket'],
+    auth: { userid: username, rkey: SOCKETIO_CONNECT_NONCE, "x-jwt-token": UserService.getToken() }
+  });
+  const receive = data => {
+    if (!mounted || !current()) return;
+    setMessageData(previous => data.action === "delete"
+      ? previous.filter(msg => msg.notificationid !== data.notificationid)
+      : [data, ...previous]);
+  };
+  const poll = () => { if (mounted && current()) dispatch(fetchFOINotifications(undefined, active)); };
+  socket.on(username, receive);
+  poll();
+  const timer = setInterval(poll, 900000);
+  return () => {
+    mounted = false;
+    clearInterval(timer);
+    socket.off(username, receive);
+    socket.disconnect();
+    if (current()) dispatch(setFOIAssignedToListLoader(false));
+  };
+}, [dispatch, username, unauthorized, isAuthenticated, queueSession]);
 
 useEffect(() => {     
   if(foiNotifications){
@@ -85,10 +90,7 @@ useEffect(() => {
 
 
  const signout = () => {
-    socket?.disconnect();
-    localStorage.removeItem('authToken');
-    dispatch(push(`/`));
-    UserService.userLogout(); 
+    UserService.userLogout(dispatch);
 }
 
 const triggerPopup = () => {

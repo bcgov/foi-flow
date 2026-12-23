@@ -27,12 +27,12 @@ export const useQueueReadability = ({ scope, queueKey, preferenceState, canPersi
       setEdit(next);
     };
     try {
-      Promise.resolve(dispatch(saveRequestQueueWrapText(queueKey, value))).then(settle, () => settle(null));
+      Promise.resolve(dispatch(saveRequestQueueWrapText(queueKey, value, { retry: force }))).then(settle, () => settle(null));
     } catch (_) { settle(null); }
   }, [canPersist, saved, scope, dispatch, queueKey, getEdit, setEdit]);
   const retryWrapSave = useCallback(() => {
-    if (active?.error) changeWrapText(active.value, true);
-  }, [active, changeWrapText]);
+    if (active?.error && getEdit() === active) changeWrapText(active.value, true);
+  }, [active, getEdit, changeWrapText]);
   return useMemo(() => ({ wrapText, changeWrapText, retryWrapSave,
     wrapSaving: Boolean(active?.saving), wrapSaveError: Boolean(active?.error)
   }), [wrapText, changeWrapText, retryWrapSave, active]);

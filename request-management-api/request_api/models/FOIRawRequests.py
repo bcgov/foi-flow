@@ -1,3 +1,5 @@
+from request_api.queue_pagination import order_queue
+from request_api.queue_export import queue_page
 from request_api.queue_column_filters import filter_queue_columns
 from enum import unique
 
@@ -823,10 +825,12 @@ class FOIRawRequest(db.Model):
             onekeywordfiltercondition = []
             if(_keyword != 'restricted'):
                 for field in filterfields:
-                    if(field == 'idNumber'):
-                        _keyword = _keyword.replace('u-00', '')
-                    
-                    onekeywordfiltercondition.append(FOIRawRequest.findfield(field).ilike('%'+_keyword+'%'))
+                    field_keyword = _keyword
+                    if field == 'idNumber':
+                        # Keep a bare prefix literal so it cannot match every numeric ID.
+                        field_keyword = _keyword.removeprefix('u-00') or _keyword
+
+                    onekeywordfiltercondition.append(FOIRawRequest.findfield(field).ilike('%'+field_keyword+'%'))
                     if(field == 'firstName'):
                         onekeywordfiltercondition.append(FOIRawRequest.findfield('contactFirstName').ilike('%'+_keyword+'%'))
                     if(field == 'lastName'):
@@ -962,7 +966,7 @@ class FOIRawRequest(db.Model):
             return basequery
 
     @classmethod
-    def getrequestspagination(cls, groups, page, size, sortingitems, sortingorders, filterfields, keyword, additionalfilter, userid, isiaorestrictedfilemanager, usertype, isministryrestrictedfilemanager=False, column_filters=None):
+    def getrequestspagination(cls, groups, page, size, sortingitems, sortingorders, filterfields, keyword, additionalfilter, userid, isiaorestrictedfilemanager, usertype, isministryrestrictedfilemanager=False, column_filters=None, export=False):
         # Check if user is in OI Team
         is_oi_team = usertype == "iao" and 'OI Team' in groups if groups else False
 
@@ -984,16 +988,23 @@ class FOIRawRequest(db.Model):
                                                                 userid, iaoassignee, ministryassignee, "OI", isiaorestrictedfilemanager, isministryrestrictedfilemanager)
                 subquery_pdrawrequest_queue = FOIRawRequest.getpdrawrequestssubquery(filterfields, keyword, additionalfilter, userid, isiaorestrictedfilemanager, groups)
                 query_full_queue = subquery_oirequest_queue.union(subquery_pdrequest_queue, subquery_pdrawrequest_queue)
-                return query_full_queue.order_by(*sortingcondition).paginate(page=page, per_page=size)
+                return queue_page(order_queue(query_full_queue, sortingcondition), page, size, export)
             else:
                 subquery_rawrequest_queue = FOIRawRequest.getrequestssubquery(filterfields, keyword, additionalfilter, userid, isiaorestrictedfilemanager, groups)
                 subquery_rawrequest_queue = filter_queue_columns(subquery_rawrequest_queue, column_filters)
                 subquery_ministry_queue = filter_queue_columns(subquery_ministry_queue, column_filters)
                 query_full_queue = subquery_rawrequest_queue.union(subquery_ministry_queue)
-                return query_full_queue.order_by(*sortingcondition).paginate(page=page, per_page=size)
+                query_full_queue = order_queue(query_full_queue, sortingcondition)
+                if export:
+                    return queue_page(query_full_queue, page, size, True)
+                # Count distinct projected rows before pagination, including multiple rows for one ID.
+                query_full_queue = query_full_queue.add_columns(func.count().over().label('queue_total'))
+                result = query_full_queue.paginate(page=page, per_page=size, count=False)
+                result.total = result.items[0].queue_total if result.items else 0
+                return result
         else:
             subquery_ministry_queue = filter_queue_columns(subquery_ministry_queue, column_filters)
-            return subquery_ministry_queue.order_by(*sortingcondition).paginate(page=page, per_page=size)
+            return queue_page(order_queue(subquery_ministry_queue, sortingcondition), page, size, export)
 
     @classmethod
     def findfield(cls, x):
@@ -1083,6 +1094,9 @@ class FOIRawRequest(db.Model):
                             FROM public."ProgramAreas" pa
                             WHERE pa."bcgovcode" = 
                                 CASE WHEN "selectedMinistries" LIKE '[%' THEN ("selectedMinistries"::jsonb -> 0 ->> 'code') ELSE "selectedMinistries" END
+                              AND pa."isactive"
+                            -- Match the last active mapping in the dashboard formatter (iaocode ASC).
+                            ORDER BY pa."iaocode" DESC NULLS FIRST
                             LIMIT 1
                             ),
                             CASE WHEN "selectedMinistries" LIKE '[%' THEN ("selectedMinistries"::jsonb -> 0 ->> 'code') ELSE "selectedMinistries" END
@@ -1156,7 +1170,7 @@ class FOIRawRequest(db.Model):
         if(len(sortingcondition) == 0):
             sortingcondition.append(asc('currentState'))
 
-        #always sort by created_at last to prevent pagination collisions
+        # Keep the creation time ahead of any additional tie-breakers.
         sortingcondition.append(asc('created_at'))
         
         return sortingcondition
@@ -1217,7 +1231,7 @@ class FOIRawRequest(db.Model):
 
         #rawrequests
         query_full_queue = searchquery.union(subquery_ministry_queue)
-        return query_full_queue.order_by(*sortingcondition).paginate(page=params['page'], per_page=params['size'])
+        return order_queue(query_full_queue, sortingcondition).paginate(page=params['page'], per_page=params['size'])
 
     @classmethod
     def getfilterforadvancedsearch(cls, params):
@@ -1437,8 +1451,8 @@ class FOIRawRequest(db.Model):
         for keyword in params['keywords']:
             keyword = keyword.strip()
             keyword = keyword.lower()
-            keyword = keyword.replace('u-00', '')
-            searchcondition1.append(FOIRawRequest.findfield('idNumber').ilike('%'+keyword+'%'))
+            raw_id = keyword.removeprefix('u-00') or keyword
+            searchcondition1.append(FOIRawRequest.findfield('idNumber').ilike('%'+raw_id+'%'))
             searchcondition2.append(FOIRawRequest.findfield('axisrequest_number').ilike('%'+keyword+'%'))
         return or_(and_(*searchcondition1), and_(*searchcondition2))
     

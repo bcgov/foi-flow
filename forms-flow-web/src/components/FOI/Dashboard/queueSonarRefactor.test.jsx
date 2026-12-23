@@ -137,3 +137,63 @@ test("shared row navigation retains role-specific URLs and modifier/middle-click
     open.mockRestore();
   }
 });
+
+test("shared file numbers preserve each applicant, on-behalf, Ministry, raw and OI projection", () => {
+  const applicant = { ...rows[0], firstName: "Test", lastName: "FirstSynthetic" };
+  const projections = [
+    applicant,
+    { ...applicant, lastName: "SecondSynthetic" },
+    { ...applicant, onBehalfLastName: "OtherSynthetic" },
+    { ...applicant, ministryrequestid: 11 },
+    { ...applicant, ministryrequestid: null },
+    { ...applicant, foiopeninforequestid: 15 },
+    { ...applicant, foiopeninforequestid: 16 }
+  ];
+  const ids = projections.map(requestRowId);
+  expect(new Set(ids).size).toBe(projections.length);
+  expect(ids.join(" ")).not.toMatch(/Synthetic|Test/);
+  const reversed = [...projections].reverse().map(row => ({ ...row }));
+  expect(reversed.map(requestRowId)).toEqual([...ids].reverse());
+});
+
+test("the grid and middle-click use the exact returned row, including indistinguishable mappings", () => {
+  const first = Object.freeze({ ...rows[0], lastName: "Restricted", firstName: "Request" });
+  const second = Object.freeze({ ...first });
+  const third = Object.freeze({ ...first, ministryrequestid: 11 });
+  const projections = Object.freeze([first, second, third]);
+  const getRequestUrl = jest.fn(ministryRequestUrl);
+  const dispatch = jest.fn();
+  const open = jest.spyOn(window, "open").mockImplementation(() => null);
+  let controls;
+  const Harness = ({ page }) => {
+    controls = useRequestQueueNavigation({ rows: page, dispatch, getRequestUrl });
+    return null;
+  };
+  let root;
+  try {
+    act(() => { root = TestRenderer.create(<Harness page={projections} />); });
+    const { getRowId = requestRowId } = controls;
+    const keys = projections.map(getRowId);
+    expect(new Set(keys).size).toBe(3);
+    expect(keys.join(" ")).not.toMatch(/Restricted|Request/);
+    act(() => root.update(<Harness page={projections} />));
+    expect(controls.getRowId).toBe(getRowId);
+    projections.forEach((row, index) => {
+      const target = { closest: () => ({ dataset: { id: keys[index] } }) };
+      controls.handleRowAuxClick({ button: 1, target, preventDefault: jest.fn() });
+      expect(getRequestUrl.mock.calls[index][0]).toBe(row);
+      expect(open).toHaveBeenLastCalledWith(ministryRequestUrl(row), "_blank", "noopener,noreferrer");
+    });
+    const reloaded = [third, first, second].map(row => ({ ...row }));
+    act(() => root.update(<Harness page={reloaded} />));
+    expect(reloaded.map(controls.getRowId)).toEqual([keys[2], keys[0], keys[1]]);
+    act(() => root.update(<Harness page={[third]} />));
+    expect(controls.getRowId(third)).toBe(keys[2]);
+    const oldTarget = { closest: () => ({ dataset: { id: keys[0] } }) };
+    controls.handleRowAuxClick({ button: 1, target: oldTarget });
+    expect(open).toHaveBeenCalledTimes(3);
+  } finally {
+    if (root) act(() => root.unmount());
+    open.mockRestore();
+  }
+});

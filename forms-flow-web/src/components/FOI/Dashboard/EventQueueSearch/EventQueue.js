@@ -284,8 +284,8 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
               xs={3}
               minWidth="390px"
             >
-              <Stack direction="row" sx={{ overflowX: "hidden" }} spacing={1}>
-                <ClickableChip
+              <Stack role="group" aria-label="Event queue" direction="row" sx={{ overflowX: "hidden" }} spacing={1}>
+                <ClickableChip queueChoice
                   id="myRequests"
                   key={`my-requests`}
                   label={"MY REQUESTS"}
@@ -294,7 +294,7 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
                   onClick={() => requestFilterChange("myRequests")}
                   clicked={eventFilter === "myRequests"}
                 />
-                <ClickableChip
+                <ClickableChip queueChoice
                   id="teamRequests"
                   key={`team-requests`}
                   label={"MY TEAM'S REQUESTS"}
@@ -303,7 +303,7 @@ const EventQueue = ({ userDetail, eventQueueTableInfo }) => {
                   onClick={() => requestFilterChange("All")}
                   clicked={eventFilter === "All"}
                 />
-                <ClickableChip
+                <ClickableChip queueChoice
                   id="watchingRequests"
                   key={`watching-requests`}
                   label={"WATCHING REQUESTS"}

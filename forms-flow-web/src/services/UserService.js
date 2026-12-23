@@ -4,13 +4,14 @@ import {
 } from "../constants/constants";
 import {
   setUserRole,
+  setUserAuth,
   setUserToken,
   setUserDetails,
   setUserAuthorization,
 } from "../actions/bpmActions";
 
-import {AppConfig} from '../config';
-import {WEB_BASE_URL} from "../apiManager/endpoints/config";
+import { push } from "connected-react-router";
+import { authority, captureSession, observeSession } from "./sessionOwnership";
 import {_kc} from "../constants/tenantConstant";
 import {
   isMinistryLogin,
@@ -22,98 +23,105 @@ import {
 
 const tokenRefreshInterval = 180000; // how often we should check for token expiry --> 180000 = 3 mins
 const tokenUpdateThreshold = 600; // if token expires in less than 10 minutes (600 seconds), refresh token
-let keycloakInitialized = false;
-let keycloakInitPromise = null;
-/**
- * Initializes Keycloak instance and calls the provided callback function if successfully authenticated.
- *
- * @param onAuthenticatedCallback
- */
+let keycloakInitPromise;
+let session;
+let refreshInterval;
 
-const initKeycloak = (store, ...rest) => {
-  const done = rest.length ? rest[0] : () => {};
+const providerRoles = () => _kc.resourceAccess?.[Keycloak_Client]?.roles;
 
-  if (keycloakInitialized) {
-    if (keycloakInitPromise) {
-      keycloakInitPromise.then(() => done(null, KeycloakData));
-    }
-    return keycloakInitPromise;
+const loadProfile = async () => {
+  const profile = await _kc.loadUserInfo();
+  if (profile.identity_provider === "idir") {
+    const name = (profile.foi_preferred_username || profile.preferred_username).toLowerCase();
+    profile.preferred_username = name.endsWith("@idir") ? name : name + "@idir";
   }
+  return profile;
+};
 
-  keycloakInitialized = true;
-
-  keycloakInitPromise = KeycloakData.init({
+const initialize = async (store) => {
+  session = observeSession(store, _kc, () => {
+    clearInterval(refreshInterval);
+    store.dispatch(setUserAuth(false));
+    store.dispatch(push("/"));
+  });
+  const revoke = () => session.end(true);
+  _kc.onAuthLogout = revoke;
+  _kc.onAuthError = revoke;
+  _kc.onAuthRefreshError = revoke;
+  const authenticated = await _kc.init({
     onLoad: "check-sso",
     promiseType: "native",
-    silentCheckSsoRedirectUri:
-      window.location.origin + "/silent-check-sso.html",
+    silentCheckSsoRedirectUri: window.location.origin + "/silent-check-sso.html",
     pkceMethod: "S256",
     checkLoginIframe: false,
-  }).then((authenticated) => {
-    if (authenticated) {
-      if (KeycloakData.resourceAccess[Keycloak_Client]) {
-        const UserRoles = KeycloakData.resourceAccess[Keycloak_Client].roles;
-        store.dispatch(setUserRole(UserRoles));
-        store.dispatch(setUserToken(KeycloakData.token));
-
-        KeycloakData.loadUserInfo().then((res) => {
-          //Begin - Changes for IDIR mapping
-          if ("identity_provider" in res && res["identity_provider"] == "idir") {
-              let claim_name =  "foi_preferred_username" in res ? "foi_preferred_username" : "preferred_username"
-              let claim_value =  res[claim_name].toLowerCase()
-              res["preferred_username"] = claim_value.endsWith("@idir") ? claim_value : claim_value.concat("@idir")
-          }
-          //End - Changed for IDIR mapping
-          store.dispatch(setUserDetails(res));
-          const userGroups = res.groups.map((group) => group.slice(1));
-          const authorized =
-            isIntakeTeam(userGroups) ||
-            isFlexTeam(userGroups) ||
-            isProcessingTeam(userGroups) ||
-            isOITeam(userGroups) ||
-            isMinistryLogin(userGroups);
-          store.dispatch(setUserAuthorization(authorized));
-        });
-        done(null, KeycloakData);
-        refreshToken(store);
-      } else {
-        doLogout();
-      }
-    } else {
-      console.warn("not authenticated!");
-      doLogin();
-    }
   });
 
-   return keycloakInitPromise;
+  if (!authenticated) {
+    revoke();
+    _kc.login();
+    return;
+  }
+  if (!session.current()) return;
+  const roles = providerRoles();
+  if (!roles) return userLogout(store.dispatch);
 
-};
+  const profile = await loadProfile();
+  if (!session.current()) return;
+  const groups = profile.groups.map(group => group.slice(1));
+  const authorized = isIntakeTeam(groups) || isFlexTeam(groups) || isProcessingTeam(groups) ||
+    isOITeam(groups) || isMinistryLogin(groups);
+  store.dispatch(setUserRole(roles));
+  store.dispatch(setUserToken(_kc.token));
+  store.dispatch(setUserDetails(profile));
+  store.dispatch(setUserAuthorization(authorized));
+  session.start();
+  if (!session.current()) return;
 
-let refreshInterval;
-const refreshToken = (store) => {
-  refreshInterval = setInterval(() => {
-    KeycloakData &&
-      KeycloakData.updateToken(tokenUpdateThreshold)
-        .then((refreshed) => {
-          if (refreshed) {
-            store.dispatch(setUserToken(KeycloakData.token));
-          }
-        })
-        .catch((error) => {
-          console.log(error);
-          userLogout();
-        });
+  // Access tokens rotate routinely. Re-evaluate identity only on a real
+  // refresh, including groups that may only be available from UserInfo.
+  const principal = authority(_kc, profile, roles);
+  refreshInterval = setInterval(async () => {
+    const current = captureSession(store.getState);
+    if (!current()) return;
+    try {
+      if (!await _kc.updateToken(tokenUpdateThreshold) || !current()) return;
+      if (!providerRoles() || principal !== authority(_kc, profile, providerRoles())) return revoke();
+      const refreshed = await loadProfile();
+      if (!current()) return;
+      if (!providerRoles() || principal !== authority(_kc, refreshed, providerRoles())) {
+        revoke();
+        return;
+      }
+      store.dispatch(setUserToken(_kc.token));
+    } catch {
+      if (current()) userLogout(store.dispatch);
+    }
   }, tokenRefreshInterval);
+  return _kc;
 };
 
-/**
- * Logout function
- */
-const userLogout = () => {
-  localStorage.clear();
-  sessionStorage.clear();
-  clearInterval(refreshInterval);
-  doLogout();
+const initKeycloak = (store, done = () => {}) => {
+  if (session && !session.current()) {
+    // The adapter can only be initialized once. A new, explicit login
+    // after a peer logout needs a fresh document and a fresh SSO check.
+    window.location.reload();
+    return;
+  }
+  if (!keycloakInitPromise) {
+    keycloakInitPromise = initialize(store).catch(() => session.end(true));
+  }
+  return keycloakInitPromise.then(result => {
+    if (result && session.current()) done(null, result);
+  });
+};
+
+const userLogout = (dispatch) => {
+  if (session) {
+    if (!session.end(true)) return;
+  } else {
+    dispatch(setUserAuth(false));
+  }
+  _kc.logout();
 };
 
 const authenticateAnonymousUser = (store) => {
@@ -121,17 +129,7 @@ const authenticateAnonymousUser = (store) => {
   store.dispatch(setUserRole([user]));
 };
 
-const KeycloakData= _kc;
+const getToken = () => !session || session.current() ? _kc.token : undefined;
 
-const doLogin = KeycloakData.login;
-const doLogout = KeycloakData.logout;
-const getToken = () => KeycloakData.token;
-
-const UserService ={
-  initKeycloak,
-  userLogout,
-  getToken,
-  authenticateAnonymousUser
-};
-
+const UserService = { initKeycloak, userLogout, getToken, authenticateAnonymousUser };
 export default UserService;

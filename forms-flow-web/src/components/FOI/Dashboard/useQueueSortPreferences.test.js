@@ -68,19 +68,28 @@ test("allows temporary sorting during a load outage without overwriting server",
   expect(current.sortModel).toEqual(secondSort);
   fixture.close();
 });
-test("rolls back a failed save, retries and resets sorting independently", async () => {
+test("keeps sorting on failure, retries and resets independently", async () => {
   const dispatch = jest.fn().mockResolvedValueOnce(null).mockResolvedValue({ preferences: {} });
   const fixture = mount({ dispatch });
   await act(async () => { current.changeSort(sort); });
   expect(current.sortSaveError).toBe(true);
-  expect(current.sortModel).toEqual(defaultSortModel);
+  expect(current.sortModel).toEqual(sort);
   await act(async () => { current.retrySortSave(); });
-  expect(saveRequestQueueSortModel).toHaveBeenLastCalledWith("intake", sort);
+  expect(saveRequestQueueSortModel).toHaveBeenLastCalledWith("intake", sort, { retry: true });
   fixture.update({ preferenceState: state(sort) });
   await act(async () => { current.restoreDefaultSorting(); });
-  expect(saveRequestQueueSortModel).toHaveBeenLastCalledWith("intake", null);
+  expect(saveRequestQueueSortModel).toHaveBeenLastCalledWith("intake", null, { retry: false });
   fixture.update({ preferenceState: state(undefined) });
   expect(current.sortModel).toEqual(defaultSortModel);
+  fixture.close();
+});
+test("an old sorting retry cannot overwrite a newer selection", async () => {
+  const fixture = mount();
+  await act(async () => { current.changeSort(sort); });
+  const staleRetry = current.retrySortSave;
+  await act(async () => { current.changeSort(secondSort); staleRetry(); });
+  expect(fixture.dispatch).toHaveBeenCalledTimes(2);
+  expect(current.sortModel).toEqual(secondSort);
   fixture.close();
 });
 test("keeps newest optimistic sort during rapid saves and ignores stale completion", async () => {

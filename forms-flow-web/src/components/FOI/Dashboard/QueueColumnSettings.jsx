@@ -49,6 +49,11 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
     setOpen(false);
     trigger.current?.focus();
   };
+  const retry = action => () => {
+    // Each retry replaces its own button. Return focus to a stable control.
+    trigger.current?.focus();
+    action();
+  };
   useEffect(() => {
     if (open) heading.current?.focus();
   }, [open]);
@@ -85,9 +90,9 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
         {!loading && loadError && (
           <>
             <Typography role="alert" variant="body2" sx={{ color: "#805719" }}>
-              Unable to load preferences. Using team defaults; page size and sorting changes are temporary.
+              Unable to load preferences. Changes are temporary until preferences can be loaded.
             </Typography>
-            <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Refresh />} onClick={retryLoad}>
+            <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Refresh />} onClick={retry(retryLoad)}>
               Retry
             </Button>
           </>
@@ -98,8 +103,8 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
         )}
         {canPersist && saveError && (
           <>
-            <Typography role="alert" variant="body2" sx={{ color: "#a12622" }}>Columns could not be saved. Last saved layout restored.</Typography>
-            <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Refresh />} onClick={retrySave}>Retry save</Button>
+            <Typography role="alert" variant="body2" sx={{ color: "#a12622" }}>Columns could not be saved. This layout is temporary.</Typography>
+            <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Refresh />} onClick={retry(retrySave)}>Retry save</Button>
           </>
         )}
         {canPersist && sortPreferences?.sortSaved && !saving && !pageSizeSaving && !sortPreferences.sortSaving && !saveError && !pageSizeSaveError && !sortPreferences.sortSaveError && (
@@ -107,20 +112,20 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
         )}
         {canPersist && sortPreferences?.sortSaveError && (
           <>
-            <Typography role="alert" variant="body2" sx={{ color: "#a12622" }}>Sorting could not be saved. Last saved sorting restored.</Typography>
-            <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Refresh />} onClick={sortPreferences.retrySortSave}>Retry sorting</Button>
+            <Typography role="alert" variant="body2" sx={{ color: "#a12622" }}>Sorting could not be saved. This sort is temporary.</Typography>
+            <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Refresh />} onClick={retry(sortPreferences.retrySortSave)}>Retry sorting</Button>
           </>
         )}
         {canPersist && readability?.wrapSaveError && (
           <>
             <Typography role="alert" variant="body2" sx={{ color: "#a12622" }}>Text wrapping could not be saved. Last saved setting restored.</Typography>
-            <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Refresh />} onClick={readability.retryWrapSave}>Retry text wrapping</Button>
+            <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Refresh />} onClick={retry(readability.retryWrapSave)}>Retry text wrapping</Button>
           </>
         )}
         {canPersist && pageSizeSaveError && (
           <>
             <Typography role="alert" variant="body2" sx={{ color: "#a12622" }}>Page size could not be saved.</Typography>
-            <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Refresh />} onClick={retryPageSize}>Retry page size</Button>
+            <Button size="small" variant="outlined" sx={controlStyle} startIcon={<Refresh />} onClick={retry(retryPageSize)}>Retry page size</Button>
           </>
         )}
         <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px", justifyContent: "flex-end" }}>
@@ -208,7 +213,7 @@ const QueueColumnSettings = ({ columns, sortModel, preferences, sortPreferences,
               </Box>
               {alignment.saving && <Typography role="status" variant="caption">Saving alignment…</Typography>}
               {alignment.error && <Typography role="alert" variant="body2">Alignment could not be saved.
-                <Button size="small" sx={controlStyle} onClick={alignment.retry}>Retry alignment</Button>
+                <Button size="small" sx={controlStyle} onClick={retry(alignment.retry)}>Retry alignment</Button>
               </Typography>}
             </Box>
           )}

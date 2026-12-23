@@ -1,84 +1,77 @@
-import renderer from 'react-test-renderer';
-import { Provider, useSelector } from "react-redux";
-import configureStore from 'redux-mock-store'
-import FOIHeader from './FOIHeader';
-import { shallow } from 'enzyme';
+import React from "react";
+import { act, render, screen } from "@testing-library/react";
+import { Provider } from "react-redux";
+import { applyMiddleware, combineReducers, createStore } from "redux";
+import thunk from "redux-thunk";
+import io from "socket.io-client";
+import user from "../../../modules/userDetailReducer";
+import notifications from "../../../modules/FOI/foiNotificationsReducer";
+import foiRequests from "../../../modules/FOI/foiRequestsReducer";
+import { fetchFOINotifications } from "../../../apiManager/services/FOI/foiNotificationServices";
+import FOIHeader from "./FOIHeader";
 
-jest.mock("react-redux", () => ({
-    ...jest.requireActual("react-redux"),
-    useSelector: jest.fn()
-  }));
+jest.mock("socket.io-client", () => ({ connect: jest.fn() }));
+jest.mock("../../../services/UserService", () => ({ getToken: jest.fn() }));
+jest.mock("./NotificationPopup/NotificationPopup", () => () => null);
+jest.mock("../../../apiManager/services/FOI/foiMasterDataServices", () => ({
+  fetchFOIFullAssignedToList: () => ({ type: "TEST_DIRECTORY" })
+}));
+jest.mock("../../../apiManager/services/FOI/foiNotificationServices", () => ({
+  fetchFOINotifications: jest.fn()
+}));
 
-describe('FOI Header component', () => {
-  
-    beforeEach(() => {
-        useSelector.mockImplementation(callback => {
-          return callback(mockAppState);
-        });
-      });
-      afterEach(() => {
-        useSelector.mockClear();
-      });
+function fixture(unauthorized = false) {
+  const store = createStore(combineReducers({ user, notifications, foiRequests }), applyMiddleware(thunk));
+  const identify = name => store.dispatch({ type: "SET_USER_DETAILS",
+    payload: { sub: name, preferred_username: name, groups: ["/Intake Team"] } });
+  identify("analyst");
+  store.dispatch({ type: "SET_USER_AUTHENTICATION", payload: true });
+  store.dispatch({ type: "SET_USER_AUTHORIZATION", payload: !unauthorized });
+  const ui = render(<Provider store={store}><FOIHeader unauthorized={unauthorized} /></Provider>);
+  return { ui, identify, store };
+}
 
-    const initialState = {output:10}
-    const mockStore = configureStore()
-    let store
-   
-    it("FOI Header Rendering Unit test - shallow check", () => {
-        store = mockStore(initialState)
-        const localState = {
-            isAuthenticated: true,
-            user: {
-                name: 'John',
-                preferred_username: 'John Smith'
-            },
-            notifications:{
-              foiNotifications:[{ created_at: "2022 JAN 13 | 11:11 AM",
-              createdby: "foiintake@idir",
-              foirequestid: 1,
-              idnumber: "CITZ-2022-121786",
-              notification: "Moved to Call For Records State",
-              notificationid: 5,
-              notificationtype: "State",
-              notificationusertype: "Assignee",
-              requestid: 1,
-              requesttype: "ministryrequest"}]
-            }
-        }
-        useSelector.mockImplementation(callback => {
-            return callback(localState);
-          });    
-        shallow(<Provider store={store}><FOIHeader/></Provider>)
-      });
+describe("FOI Header component", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.clearAllMocks();
+    fetchFOINotifications.mockReturnValue({ type: "TEST_NOTIFICATIONS" });
+    io.connect.mockImplementation(() => ({ on: jest.fn(), off: jest.fn(), disconnect: jest.fn() }));
+  });
+  afterEach(() => jest.useRealTimers());
 
-    it('FOI header snapshot check', () => {
-        store = mockStore(initialState)
-        const localState = {
-            isAuthenticated: true,
-            user: {
-                name: 'John',
-                preferred_username: 'John Smith'
-            },
-            notifications:{
-              foiNotifications:[{ created_at: "2022 JAN 13 | 11:11 AM",
-              createdby: "foiintake@idir",
-              foirequestid: 1,
-              idnumber: "CITZ-2022-121786",
-              notification: "Moved to Call For Records State",
-              notificationid: 5,
-              notificationtype: "State",
-              notificationusertype: "Assignee",
-              requestid: 1,
-              requesttype: "ministryrequest"}]
-            }
-        }
-        useSelector.mockImplementation(callback => {
-            return callback(localState);
-          });
-        const tree = renderer.create(<Provider store={store}><FOIHeader/></Provider>).toJSON();  
-        expect(tree).toMatchSnapshot();
-    })
-  })
+  it("shows the current analyst and a sign out button", () => {
+    fixture();
+    expect(screen.getByText("analyst")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign Out" })).toBeEnabled();
+  });
 
+  it("exposes sign out without subscribing for an unauthorized identity", () => {
+    fixture(true);
+    expect(screen.getByRole("button", { name: "Sign Out" })).toBeEnabled();
+    expect(io.connect).not.toHaveBeenCalled();
+    expect(fetchFOINotifications).not.toHaveBeenCalled();
+  });
 
-  
+  it("retires the exact listener and poll on replacement, logout and repeated unmount", () => {
+    const { identify, store, ui } = fixture();
+    const socket = index => io.connect.mock.results[index].value;
+    const retired = (index, name) => {
+      const connection = socket(index);
+      expect(connection.off).toHaveBeenCalledWith(name, connection.on.mock.calls[0][1]);
+      expect(connection.disconnect).toHaveBeenCalledTimes(1);
+    };
+    act(() => { identify("replacement"); });
+    retired(0, "analyst");
+    expect(socket(1).on).toHaveBeenCalledWith("replacement", expect.any(Function));
+    act(() => { jest.advanceTimersByTime(900000); });
+    expect(fetchFOINotifications).toHaveBeenCalledTimes(3);
+    act(() => { store.dispatch({ type: "SET_USER_AUTHENTICATION", payload: false }); });
+    retired(1, "replacement");
+    ui.unmount();
+    fixture().ui.unmount();
+    retired(2, "analyst");
+    act(() => { jest.advanceTimersByTime(900000); });
+    expect(fetchFOINotifications).toHaveBeenCalledTimes(4);
+  });
+});

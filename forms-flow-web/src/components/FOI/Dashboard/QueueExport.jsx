@@ -1,0 +1,85 @@
+import React, { useLayoutEffect, useRef, useState } from "react";
+import { useSelector } from "react-redux";
+import Button from "@mui/material/Button";
+import API from "../../../apiManager/endpoints";
+import { httpGETRequest } from "../../../apiManager/httpRequestHandler";
+import { queueColumnParams } from "../../../constants/FOI/queueFlags";
+import UserService from "../../../services/UserService";
+import { captureSession } from "../../../services/sessionOwnership";
+import { queueWorkbook } from "./queueWorkbook";
+import { exportQueues, queueExportRows } from "./queueExportRows";
+
+const names = { All: "Team", myRequests: "My", watchingRequests: "Watching", unassignedRequests: "Unassigned" };
+
+function download(blob, filename, current) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = filename;
+  document.body.appendChild(link);
+  try {
+    if (!current()) return false;
+    link.click();
+    return true;
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  }
+}
+
+export default function QueueExport({ workspace, queueKey, user, limit, total, loading, sort, filters, keyword, tab, selection }) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const operation = useRef(null);
+  const authorized = useSelector(state => state.user?.isAuthenticated && state.user?.isAuthorized);
+  const roles = useSelector(state => state.user?.roles);
+  const columns = workspace.layout.gridColumns.filter(c => workspace.columnVisibilityModel[c.field] !== false);
+  const scope = JSON.stringify([authorized, user?.sub, user?.preferred_username, user?.groups, roles,
+    queueKey, sort, filters, keyword, tab, selection, columns.map(c => c.field)]);
+  useLayoutEffect(() => {
+    setNotice("");
+    setBusy(false);
+    return () => { operation.current = null; };
+  }, [scope]);
+
+  if (!authorized || !user?.preferred_username || !exportQueues.includes(queueKey) ||
+      !Object.prototype.hasOwnProperty.call(names, tab) || (queueKey === "ministry" && tab === "unassignedRequests") ||
+      !Number.isInteger(limit) || limit <= 0 || limit > 5000) return null;
+  const narrow = "More than " + limit.toLocaleString() + " matches. Narrow the filters to export.";
+  async function start() {
+    const ownsSession = captureSession();
+    if (operation.current || !total || loading || !ownsSession()) return;
+    if (total > limit) { setNotice(narrow); return; }
+    const id = {};
+    operation.current = id;
+    const current = error => operation.current === id && ownsSession(error);
+    setBusy(true);
+    setNotice("");
+    try {
+      const url = queueKey === "ministry" ? API.FOI_GET_MINISTRY_REQUESTS_PAGE_API : API.FOI_GET_REQUESTS_PAGE_API;
+      const response = await httpGETRequest(url, {
+        queueExport: 1, page: 1, size: 1, additionalfilter: tab,
+        sortingitems: sort.map(item => item.field), sortingorders: sort.map(item => item.sort),
+        keyword, filters, ...queueColumnParams(selection)
+      }, UserService.getToken());
+      if (!current()) return;
+      const rows = queueExportRows(response, queueKey, total, limit, selection);
+      const blob = await queueWorkbook(columns, rows, current);
+      if (!current()) return;
+      const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Vancouver" }).format(new Date());
+      if (!download(blob, "FOI-" + queueKey + "-" + names[tab] + "-Requests-" + date + ".xlsx", current)) return;
+      setNotice(rows.length === 1 ? "1 row exported." : rows.length.toLocaleString() + " rows exported.");
+    } catch (error) {
+      if (current(error)) setNotice(error.response?.status === 413 ? narrow : error.response?.status === 429
+        ? "Another export is running. Please retry shortly." : "Export failed. Refresh the queue and try again.");
+    } finally {
+      if (current()) { operation.current = null; setBusy(false); }
+    }
+  }
+  return <>
+    <Button variant="outlined" size="small" onClick={start} disabled={loading || !total || busy}
+      aria-busy={busy} title="Export all matching requests using the visible columns">
+      {busy ? "Exporting..." : "Export to Excel"}
+    </Button>
+    {notice && <span role="status">{notice}</span>}
+  </>;
+}

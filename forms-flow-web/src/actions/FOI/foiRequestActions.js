@@ -1,5 +1,10 @@
 import FOI_ACTION_CONSTANTS from "./foiActionConstants";
 
+export const setQueuePage = ({ status, scope, data, ministry }) => ({
+  type: FOI_ACTION_CONSTANTS.QUEUE_PAGE,
+  status, scope, ministry, payload: data,
+});
+
 export const setFOILoader = (data) => (dispatch) => {
   dispatch({
     type: FOI_ACTION_CONSTANTS.IS_LOADING,

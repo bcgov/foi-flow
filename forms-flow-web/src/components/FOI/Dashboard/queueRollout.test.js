@@ -100,3 +100,43 @@ test("additional date columns handle absent values and respect closed requests",
     expect(additionalQueueColumns(key)).toEqual([]);
   }
 });
+
+test("Ministry page count preserves zero and the IAO name never falls back to a team", () => {
+  const find = field => ministryQueueColumns.find(column => column.field === field);
+  const count = find("requestpagecount");
+  const analyst = find("assignedToFormatted");
+  expect(count).toMatchObject({ headerName: "PAGE COUNT", hideByDefault: true });
+  expect(analyst).toMatchObject({ headerName: "IAO ASSIGNED ANALYST", hideByDefault: true });
+  expect(count.valueGetter({ row: {} })).toBeNull();
+  for (const n of [0, 2, 10, 100]) expect(count.valueGetter({ row: { requestpagecount: n } })).toBe(n);
+  const row = { assignedToFormatted: "Processing Team", ministryAssignedToFormatted: "Ministry Person" };
+  expect(analyst.valueGetter({ row })).toBe("");
+  expect(analyst.valueGetter({ row: { ...row, assignedToFirstName: " Alex " } })).toBe("Alex");
+  expect(analyst.valueGetter({ row: { ...row, assignedToLastName: "Brown", assignedToFirstName: "Sam" } })).toBe("Brown, Sam");
+  expect(find("ministryAssignedToFormatted").headerName).toBe("ASSIGNED TO");
+});
+
+test.each(["asc", "desc"])("Ministry server sort %s keeps IAO and Ministry names separate", sort => {
+  const model = field => [{ field, sort }];
+  expect(updateMinistrySortModel(model("assignedToFormatted"))).toEqual([
+    { field: "assignedToLastName", sort }, { field: "assignedToFirstName", sort }
+  ]);
+  expect(updateMinistrySortModel(model("requestpagecount"))).toEqual(model("requestpagecount"));
+  expect(updateMinistrySortModel(model("ministryAssignedToFormatted"))).toEqual(model("ministryAssignedToFormatted"));
+});
+
+test("old Ministry layouts stay intact and both new columns can be shown, moved and resized", () => {
+  const old = { order: ["currentState", "axisRequestId"], widths: { currentState: 204 } };
+  const first = normalizeColumnLayout(ministryQueueColumns, old);
+  expect(first.order.slice(0, 2)).toEqual(old.order);
+  expect(first.visibility).toMatchObject({ requestpagecount: false, assignedToFormatted: false });
+  const saved = { order: ["assignedToFormatted", "requestpagecount", ...old.order],
+    widths: { ...old.widths, requestpagecount: 155, assignedToFormatted: 249 },
+    visibility: { requestpagecount: true, assignedToFormatted: true } };
+  const key = "ministry:myRequests";
+  const doc = buildQueueColumnLayoutPreferenceDocument({}, key, saved);
+  const result = normalizeColumnLayout(ministryQueueColumns, getSavedRequestQueueColumnLayout(doc, key));
+  expect(result.order.slice(0, 4)).toEqual(saved.order);
+  expect(result.visibility).toMatchObject(saved.visibility);
+  expect(result.widths).toEqual(saved.widths);
+});

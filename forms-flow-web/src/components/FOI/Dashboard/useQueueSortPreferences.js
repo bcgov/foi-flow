@@ -58,7 +58,7 @@ export const useQueueSortPreferences = ({
   const direction = effective?.[0]?.sort;
   const sortModel = useMemo(() => field ? [{ field, sort: direction }] : [], [field, direction]);
 
-  const persist = useCallback((model, { reset = false, force = false } = {}) => {
+  const persist = useCallback((model, { reset = false, force = false, retry = false } = {}) => {
     if (!supported || !user || !mounted.current || currentScope.current !== scope || loading) return false;
     const next = reset ? defaultSortModel : validQueueSortModel(columns, model);
     if (!next) return false; // Ignore empty or stale grid-generated sort events.
@@ -79,11 +79,11 @@ export const useQueueSortPreferences = ({
       if (getEdit() !== operation) return;
       const settled = result
         ? { scope, saved: true }
-        : { scope, error: true, failedModel: next, reset };
+        : { scope, error: true, model: next, reset };
       setEdit(settled);
     };
     try {
-      Promise.resolve(dispatch(saveRequestQueueSortModel(queueKey, reset ? null : next)))
+      Promise.resolve(dispatch(saveRequestQueueSortModel(queueKey, reset ? null : next, { retry })))
         .then(settle, () => settle(null));
     } catch (_) { settle(null); }
     return true;
@@ -92,8 +92,10 @@ export const useQueueSortPreferences = ({
   const changeSort = useCallback((model) => persist(model), [persist]);
   const restoreDefaultSorting = useCallback(() => persist(defaultSortModel, { reset: true, force: true }), [persist, defaultSortModel]);
   const retrySortSave = useCallback(() => {
-    if (activeEdit?.error) persist(activeEdit.failedModel, { reset: activeEdit.reset, force: true });
-  }, [activeEdit, persist]);
+    if (activeEdit?.error && getEdit() === activeEdit) {
+      persist(activeEdit.model, { reset: activeEdit.reset, force: true, retry: true });
+    }
+  }, [activeEdit, getEdit, persist]);
   useEffect(() => {
     if (!activeEdit?.saved) return;
     const timer = setTimeout(() => {

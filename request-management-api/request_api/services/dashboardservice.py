@@ -1,3 +1,4 @@
+from request_api.queue_export import MAX_EXPORT_ROWS
 from request_api.models.FOIRawRequests import FOIRawRequest
 from request_api.models.FOIMinistryRequests import FOIMinistryRequest
 from request_api.models.FOIRestrictedMinistryRequests import FOIRestrictedMinistryRequest
@@ -102,13 +103,14 @@ class dashboardservice:
             'todate':todate,
         }
 
-    def getrequestqueuepagination(self, groups=None, page=1, size=10, sortingitems=[], sortingorders=[], filterfields=[], keyword=None, additionalfilter='All', userid=None, column_filters=None):
-        requests = FOIRawRequest.getrequestspagination(groups, page, size, sortingitems, sortingorders, filterfields, keyword, additionalfilter, userid, AuthHelper.isiaorestrictedfilemanager(), AuthHelper.getusertype(), column_filters=column_filters)
+    def getrequestqueuepagination(self, groups=None, page=1, size=10, sortingitems=[], sortingorders=[], filterfields=[], keyword=None, additionalfilter='All', userid=None, column_filters=None, export=False):
+        requests = FOIRawRequest.getrequestspagination(groups, page, size, sortingitems, sortingorders, filterfields, keyword, additionalfilter, userid, AuthHelper.isiaorestrictedfilemanager(), AuthHelper.getusertype(), column_filters=column_filters, export=export)
         requestqueue = []           
 
         # Check if user is in OI Team
         is_oi_team = AuthHelper.getusertype() == "iao" and groups and 'OI Team' in groups     
 
+        ministry_formatter = _SelectedMinistriesFormatter()
         for request in requests.items:
             if is_oi_team:
                 # Handle OI requests format
@@ -116,7 +118,7 @@ class dashboardservice:
             else:
                 # Handle Raw requests format
                 # Update corresponding IAO code to selectedMinistries data
-                updated_selectedministries = self.__format_selectedministries(request)
+                updated_selectedministries = ministry_formatter.format(request.selectedMinistries)
 
                 if(request.receivedDateUF is None): #request from online form has no received date in json
                     _receiveddate = maya.parse(request.created_at).datetime(to_timezone='America/Vancouver', naive=False)
@@ -155,6 +157,8 @@ class dashboardservice:
             'pages': requests.pages,
             'total': requests.total,
             'queueColumnFilters': not bool(is_oi_team),
+            'queueExportLimit': MAX_EXPORT_ROWS,
+            'queueFlagFilters': not bool(is_oi_team),
             'prev_num': requests.prev_num,
             'next_num': requests.next_num,
             'has_next': requests.has_next,
@@ -163,8 +167,8 @@ class dashboardservice:
 
         return jsonify({'data': requestqueue, 'meta': meta})
 
-    def getministryrequestqueuepagination (self, groups=None, page=1, size=10, sortingitems=[], sortingorders=[], filterfields=[], keyword=None, additionalfilter='All', userid=None, column_filters=None):
-        requests = FOIMinistryRequest.getrequestspagination(groups, page, size, sortingitems, sortingorders, filterfields, keyword, additionalfilter, userid, AuthHelper.isiaorestrictedfilemanager(), AuthHelper.isministryrestrictedfilemanager(), column_filters=column_filters)
+    def getministryrequestqueuepagination (self, groups=None, page=1, size=10, sortingitems=[], sortingorders=[], filterfields=[], keyword=None, additionalfilter='All', userid=None, column_filters=None, export=False):
+        requests = FOIMinistryRequest.getrequestspagination(groups, page, size, sortingitems, sortingorders, filterfields, keyword, additionalfilter, userid, AuthHelper.isiaorestrictedfilemanager(), AuthHelper.isministryrestrictedfilemanager(), column_filters=column_filters, export=export)
 
         requestqueue = []
         for request in requests.items:
@@ -172,6 +176,7 @@ class dashboardservice:
                                                          request.receivedDate, request.receivedDateUF, request.assignedGroup, 
                                                          request.assignedTo, request.idNumber, request.axisRequestId, request.version,
                                                          request.description, request.recordsearchfromdate, request.recordsearchtodate)
+            _openrequest.update({'requestpagecount': request.requestpagecount})
             _openrequest.update({'assignedministrygroup': request.assignedministrygroup})
             _openrequest.update({'assignedministryperson': request.assignedministryperson})
             _openrequest.update({'cfrstatus':'Select Division'})
@@ -200,6 +205,8 @@ class dashboardservice:
             'pages': requests.pages,
             'total': requests.total,
             'queueColumnFilters': True,
+            'queueExportLimit': MAX_EXPORT_ROWS,
+            'queueFlagFilters': True,
             'prev_num': requests.prev_num,
             'next_num': requests.next_num,
             'has_next': requests.has_next,
@@ -218,9 +225,10 @@ class dashboardservice:
             requests = FOIMinistryRequest.advancedsearch(params, userid, AuthHelper.isministryrestrictedfilemanager())
         
         requestqueue = []
+        ministry_formatter = _SelectedMinistriesFormatter()
         for request in requests.items:
             # Update corresponding IAO code to selectedMinistries data
-            updated_selectedministries = self.__format_selectedministries(request)
+            updated_selectedministries = ministry_formatter.format(request.selectedMinistries)
 
             if(request.receivedDateUF is None): #request from online form has no received date in json
                 _receiveddate = maya.parse(request.created_at).datetime(to_timezone='America/Vancouver', naive=False)
@@ -349,15 +357,25 @@ class dashboardservice:
             
         return self.__preparefoioirequestinfo(request, _receiveddate, _publicationdate, _from_closed, _cfrduedate)
 
-    def __format_selectedministries(self, request):
-        if (request.selectedMinistries):
-            programarea_mapping = {
-                programarea["bcgovcode"]: programarea["iaocode"] for programarea in ProgramArea.getprogramareas()
-            }
-            parsed_selectedministries = json.loads(request.selectedMinistries)
-            for selectedministry in parsed_selectedministries:
-                if selectedministry["code"] in programarea_mapping:
-                    selectedministry["iaocode"] = programarea_mapping[selectedministry["code"]]
-            return parsed_selectedministries
 
-        return []
+class _SelectedMinistriesFormatter:
+    """Share the active code mapping only within one dashboard response."""
+
+    def __init__(self):
+        self._iaocodes = None
+
+    def format(self, selected_ministries):
+        if not selected_ministries:
+            return []
+
+        ministries = json.loads(selected_ministries)
+        if ministries and self._iaocodes is None:
+            self._iaocodes = {
+                area["bcgovcode"]: area["iaocode"] for area in ProgramArea.getprogramareas()
+            }
+
+        for ministry in ministries:
+            code = ministry["code"]
+            if code in self._iaocodes:
+                ministry["iaocode"] = self._iaocodes[code]
+        return ministries

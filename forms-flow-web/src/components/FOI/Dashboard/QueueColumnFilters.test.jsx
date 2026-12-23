@@ -1,10 +1,11 @@
+import { queueColumnParams } from "../../../constants/FOI/queueFlags";
 import React from "react";
 import { act, fireEvent, render, within } from "@testing-library/react";
 import { useQueueColumnFilters } from "./QueueColumnFilters";
 
-function Harness({ enabled = true, account = "one", queueKey = "intake", requestFilter = "All", onPageChange }) {
+function Harness({ flagsEnabled = false, enabled = true, account = "one", queueKey = "intake", requestFilter = "All", onPageChange }) {
   const { filterControl, columnFilters } = useQueueColumnFilters({
-    enabled, account, queueKey, requestFilter, onPageChange
+    flagsEnabled, enabled, account, queueKey, requestFilter, onPageChange
   });
   return <>{filterControl}<span data-testid="params">{JSON.stringify(columnFilters)}</span></>;
 }
@@ -256,4 +257,37 @@ test("state search changes the draft only and a group clear keeps the other grou
   expect(selected(view).types).toEqual([]);
   expect(selected(view).states).toHaveLength(3);
   expect(page.mock.calls).toEqual([[0], [0]]);
+});
+
+test("older API retains state and type controls without unsupported flags", () => {
+  const view = render(<Harness />);
+  open(view);
+  expect(view.queryByLabelText("Restricted")).toBeNull();
+  expect(view.getByLabelText("Personal")).toBeInTheDocument();
+});
+
+test.each(["ministry", "intake"])("%s flags combine with type, cancel, chip removal and clear", queueKey => {
+  const page = jest.fn();
+  const view = render(<Harness queueKey={queueKey} flagsEnabled onPageChange={page} />);
+  open(view);
+  const choose = (label, value) => fireEvent.change(view.getByLabelText(label), { target: { value } });
+  choose("OIPC Review", "true");
+  fireEvent.click(view.getByText("Cancel"));
+  expect(page).not.toHaveBeenCalled();
+  open(view);
+  expect(view.getByLabelText("OIPC Review").value).toBe("");
+  choose("OIPC Review", "true");
+  choose("Phased Release", "false");
+  choose("Restricted", "true");
+  check(view, "Personal");
+  fireEvent.click(view.getByText("Apply filters"));
+  expect(page).toHaveBeenCalledWith(0);
+  expect(view.getByText("Filters (4)")).toBeInTheDocument();
+  expect(queueColumnParams(selected(view))).toEqual({
+    queueOipc: "true", queuePhased: "false", queueRestricted: "true", queueTypes: ["Personal"]
+  });
+  fireEvent.click(view.getByLabelText("Remove Restricted: Yes"));
+  expect(queueColumnParams(selected(view))).not.toHaveProperty("queueRestricted");
+  fireEvent.click(view.getByText("Clear filters"));
+  expect(queueColumnParams(selected(view))).toEqual({});
 });

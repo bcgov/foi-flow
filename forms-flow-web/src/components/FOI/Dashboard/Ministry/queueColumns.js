@@ -89,6 +89,26 @@ export const ministryQueueColumns = [
     valueGetter: getLDD,
   },
   ...additionalQueueColumns("ministry"),
+  {
+    field: "requestpagecount",
+    headerName: "PAGE COUNT",
+    width: 145,
+    headerAlign: "left",
+    hideByDefault: true,
+    filterable: false,
+    valueGetter: ({ row }) => row.requestpagecount ?? null,
+  },
+  {
+    field: "assignedToFormatted",
+    headerName: "IAO ASSIGNED ANALYST",
+    width: 235,
+    headerAlign: "left",
+    hideByDefault: true,
+    filterable: false,
+    // The formatted API field can fall back to a team. Show only a person here.
+    valueGetter: ({ row }) => [row.assignedToLastName, row.assignedToFirstName]
+      .map(name => name?.trim()).filter(Boolean).join(", "),
+  },
 ];
 
 
@@ -100,9 +120,12 @@ const ministrySortField = (field) => {
 };
 
 export const updateMinistrySortModel = (sortModel) => {
-  const model = (Array.isArray(sortModel) ? sortModel : []).map(item => ({
-    ...item, field: ministrySortField(item.field)
-  }));
+  const model = (Array.isArray(sortModel) ? sortModel : []).flatMap(item => {
+    if (item.field === "assignedToFormatted") {
+      return ["assignedToLastName", "assignedToFirstName"].map(field => ({ ...item, field }));
+    }
+    return [{ ...item, field: ministrySortField(item.field) }];
+  });
   if (model[0]?.field === "ministrySorting") model.push({ field: "cfrduedate", sort: "asc" });
   return model;
 };
