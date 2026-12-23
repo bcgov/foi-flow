@@ -1,4 +1,5 @@
 from request_api.models.FOIUserPreferences import FOIUserPreference
+from request_api.services.queuepreferenceedit import queue_edit
 
 
 CURRENT_SCHEMA_VERSION = 1
@@ -67,3 +68,13 @@ class userpreferenceservice:
         )
 
         return preference.asdict()
+
+    def savequeueedit(self, userid, payload):
+        if not userid:
+            raise ValueError("Authenticated user id is required")
+        version, preferences = self._validate_payload(payload)
+        if set(preferences) != {"requestQueue"} or set(payload) - {"schemaVersion", "preferences", "expected"}:
+            raise ValueError("Expected a single requestQueue edit")
+        apply_edit = queue_edit(preferences["requestQueue"], payload.get("expected"))
+        saved = FOIUserPreference.merge(userid, version, apply_edit)
+        return {"schemaVersion": version, "preferences": saved}

@@ -47,7 +47,7 @@ test("a saved tab size overrides the shared default before issuing one initial p
   const store = createStore(combineReducers({ user, userPreferences, foiRequests }), applyMiddleware(thunk));
   store.dispatch({ type: "SET_USER_DETAILS", payload: { sub: "test", groups: ["/Intake Team"] } });
   store.dispatch({ type: "SET_USER_AUTHORIZATION", payload: true });
-  httpGETRequest.mockResolvedValue({ data: { preferences: { requestQueue: {
+  httpGETRequest.mockResolvedValue({ data: { schemaVersion: 1, preferences: { requestQueue: {
     pageSize: 10, lastTabs: { intake: "myRequests" }, columnLayouts: { "intake:myRequests": { pageSize: 20 } }
   } } } });
   await act(async () => {
@@ -56,5 +56,6 @@ test("a saved tab size overrides the shared default before issuing one initial p
     </MemoryRouter></Provider>);
   });
   expect(httpGETRequest).toHaveBeenCalledTimes(1);
+  expect(store.getState().userPreferences.loadError).toBe(false);
   expect(request.mock.calls).toEqual([[20]]);
 });

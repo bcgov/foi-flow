@@ -200,7 +200,7 @@ function QueueColumnFilters({ flagsEnabled, value, onApply, stateLabel, selectio
     )}
     {selection.error && <Box role="alert" sx={{ display: "flex", alignItems: "center", gap: "6px" }}>
       Filters could not be saved.
-      <Button size="small" sx={blue} onClick={selection.retry}>Retry filters</Button>
+      <Button size="small" sx={blue} onClick={() => { trigger.current?.focus(); selection.retry(); }}>Retry filters</Button>
     </Box>}
     <Popover open={Boolean(anchor)} anchorEl={anchor} onClose={close}
       anchorOrigin={{ vertical: "bottom", horizontal: "left" }}

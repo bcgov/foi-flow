@@ -2,6 +2,7 @@ import QueueExport from "../QueueExport";
 import React, { useCallback, useMemo } from "react";
 import { useRequestQueuePage } from "../useRequestQueuePage";
 import { useRequestQueueTab } from "../useRequestQueueTab";
+import QueueTabSaveNotice from "../QueueTabSaveNotice";
 import { useQueueColumnFilters } from "../QueueColumnFilters";
 import { getQueueHeading, ServerQueueGrid } from "../QueueGridSurface";
 import { iaoRequestUrl, useRequestQueueNavigation, useRequestQueuePaging } from "../useRequestQueueControls";
@@ -73,7 +74,7 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
   const workspaceSummary = getQueueHeading(requestFilter, { searchActive: workspaceExpanded && keyword });
   const { pageSize, page, pageSizeReady, requestFilterChange, handleSortChange, handlePageChange,
     handlePageSizeChange, gridSortModel } = useRequestQueuePaging({ workspace, queueParams, rowsState, requestFilter, dispatch });
-  const { ready: tabReady, select: selectTab } = useRequestQueueTab(queueKey, userDetail, requestFilter, requestFilterChange, dispatch);
+  const { ready: tabReady, select: selectTab, retryTab, retryingTab } = useRequestQueueTab(queueKey, userDetail, requestFilter, requestFilterChange, dispatch);
   const { columnFilters, filterControl } = useQueueColumnFilters({
     flagsEnabled: requestQueue?.meta?.queueFlagFilters === true,
     enabled: supported && requestQueue?.meta?.queueColumnFilters === true &&
@@ -137,8 +138,8 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
             xs={'auto'}
             minWidth="390px"
           >
-            <Stack direction="row" sx={{ overflowX: "hidden" }} spacing={1}>
-              <ClickableChip
+            <Stack role="group" aria-label="Request queue" direction="row" sx={{ overflowX: "hidden" }} spacing={1}>
+              <ClickableChip queueChoice
                 id="myRequests"
                 key={`my-requests`}
                 label={"MY REQUESTS"}
@@ -147,7 +148,7 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
                 onClick={() => selectTab("myRequests")}
                 clicked={requestFilter === "myRequests"}
               />
-              <ClickableChip
+              <ClickableChip queueChoice
                 id="teamRequests"
                 key={`team-requests`}
                 label={"MY TEAM'S REQUESTS"}
@@ -156,7 +157,7 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
                 onClick={() => selectTab("All")}
                 clicked={requestFilter === "All"}
               />
-              <ClickableChip
+              <ClickableChip queueChoice
                 id="watchingRequests"
                 key={`watching-requests`}
                 label={"WATCHING REQUESTS"}
@@ -165,7 +166,7 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
                 onClick={() => selectTab("watchingRequests")}
                 clicked={requestFilter === "watchingRequests"}
               />
-              <ClickableChip
+              <ClickableChip queueChoice
                 id="unassignedRequests"
                 key={`unassigned-requests`}
                 label={"UNASSIGNED REQUESTS"}
@@ -181,6 +182,7 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
         </Paper>
       </Grid>
       <ServerQueueGrid key={queueSession} filterControl={<>
+        <QueueTabSaveNotice tab={requestFilter} retryTab={retryTab} retryingTab={retryingTab} />
         {filterControl}
         <QueueExport key={loaded ? "ready" : "unavailable"} workspace={workspace} queueKey={queueKey} user={userDetail}
           limit={requestQueue?.meta?.queueExportLimit} total={rowCount} loading={!loaded}

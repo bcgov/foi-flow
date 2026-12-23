@@ -12,7 +12,11 @@ const QueueGridFooter = props => <CustomFooter {...props} />;
 const queueComponents = { Footer: QueueGridFooter };
 const QueueError = ({ onRetry }) => <GridOverlay role="alert">
   We couldn&apos;t load these requests.
-  <Button sx={{ pointerEvents: "auto", ml: 1 }} onClick={onRetry}>Retry queue</Button>
+  <Button sx={{ pointerEvents: "auto", ml: 1 }} onClick={event => {
+    // Retry disappears as soon as loading starts. Keep focus with the results.
+    event.currentTarget.closest('[role="region"]')?.focus();
+    onRetry();
+  }}>Retry queue</Button>
 </GridOverlay>;
 const errorComponents = { ...queueComponents, NoRowsOverlay: QueueError };
 
@@ -68,6 +72,7 @@ export const QueueGridSurface = ({ filterControl, workspace, columns, settingsSo
     <QueueLayoutSettings filterControl={filterControl} workspace={workspace} columns={columns} sortModel={settingsSortModel}
       workspaceSummary={workspaceSummary} searchResults={searchResults} />
     <Grid item xs={12} ref={viewportRef}
+      {...(!searchResults && { role: "region", "aria-label": workspaceSummary, "aria-busy": gridProps.loading, tabIndex: -1 })}
       className={clsx(wrapperClassName, supported && "foi-queue-layout", supported && searchResults && "foi-search-result-layout",
         virtualizeRows && "foi-queue-viewport", flexWorkspace && "foi-queue-flex", workspaceExpanded && "foi-queue-expanded")}
       style={viewportStyle(flexWorkspace, virtualizeRows)} data-foi-fit-width={fitWidth}

@@ -9,6 +9,7 @@ jest.mock("../../../apiManager/httpRequestHandler", () => ({ httpPUTRequest: jes
 jest.mock("../../../apiManager/endpoints", () => ({ FOI_USER_PREFERENCES: "/prefs" }));
 jest.mock("../../../actions/FOI/foiRequestActions", () => ({}));
 jest.mock("../../../actions/FOI/userPreferenceActions", () => ({
+  ...jest.requireActual("../../../actions/FOI/userPreferenceActions"),
   setUserPreferences: document => ({ type: "saved", document })
 }));
 

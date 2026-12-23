@@ -1,5 +1,6 @@
 import React from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { ClickableChip } from "./utils";
 import { applyMiddleware, combineReducers, createStore } from "redux";
 import { Provider } from "react-redux";
 import thunk from "redux-thunk";
@@ -68,4 +69,54 @@ test.each([["IAO", Queue], ["Ministry", MinistryQueue]])("%s retires My on Team 
   expect(screen.getByText("SYN-2")).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(exportButton()).toBeEnabled();
+});
+
+test.each([["intake", Queue], ["ministry", MinistryQueue]])("%s exposes only the chosen queue through hydration, failure and retry", async (key, Component) => {
+  const saved = { ...preferences, preferences: { requestQueue: { lastTabs: { [key]: "watchingRequests" } } } };
+  const store = createStore(combineReducers({ user: () => user, userPreferences: () => saved, foiRequests }), applyMiddleware(thunk));
+  let fail;
+  httpGETRequest.mockReset().mockResolvedValueOnce(response(1))
+    .mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; })).mockResolvedValue(response(2));
+  render(<Provider store={store}><Component userDetail={analyst} tableInfo={tableInfo} /></Provider>);
+  await screen.findByText("SYN-1");
+  const group = within(screen.getByRole("group", { name: "Request queue" }));
+  const choices = group.getAllByRole("button");
+  const names = ["MY REQUESTS", "MY TEAM'S REQUESTS", "WATCHING REQUESTS"];
+  if (key === "intake") names.push("UNASSIGNED REQUESTS");
+  expect(choices).toHaveLength(names.length);
+  const selected = current => names.forEach((name, i) => {
+    const button = group.getByRole("button", { name });
+    expect(button).toBe(choices[i]);
+    expect(button).toHaveAttribute("type", "button");
+    expect(button).toHaveAttribute("aria-pressed", String(i === current));
+    expect(button).toHaveClass(i === current ? "MuiChip-filled" : "MuiChip-outlined");
+  });
+  selected(2);
+  const team = choices[1];
+  team.focus();
+  selected(2);
+  await act(async () => { fireEvent.click(team); });
+  const region = screen.getByRole("region", { name: "My Team's Requests" });
+  expect(region).toHaveAttribute("aria-busy", "true");
+  expect(team).toHaveFocus();
+  selected(1);
+  await act(async () => { fail(new Error("offline")); });
+  expect(region).toHaveAttribute("aria-busy", "false");
+  expect(team).toHaveFocus();
+  selected(1);
+  const retry = screen.getByRole("button", { name: /Retry queue/i });
+  retry.focus();
+  await act(async () => { fireEvent.click(retry); });
+  expect(region).toHaveFocus();
+  selected(1);
+  for (const i of (key === "intake" ? [3, 0] : [0])) {
+    await act(async () => { fireEvent.click(choices[i]); });
+    selected(i);
+  }
+});
+
+test("unrelated status chips do not become toggle buttons", () => {
+  render(<ClickableChip clicked color="primary" label="Sent" size="small" />);
+  expect(screen.queryByRole("button")).toBeNull();
+  expect(screen.getByText("Sent").closest("[aria-pressed]")).toBeNull();
 });

@@ -1,6 +1,6 @@
 import { batch } from "react-redux";
 import { captureSession } from "../../../services/sessionOwnership";
-import { activeFlags, pickFlags } from "../../../constants/FOI/queueFlags";
+import { activeFlags, pickFlags, queueFlags } from "../../../constants/FOI/queueFlags";
 import {
   httpGETRequest,
   httpPUTRequest
@@ -192,7 +192,7 @@ export const buildQueueColumnVisibilityPreferenceDocument = (
 
 
 // A layout edit replaces only the three known layout properties for one queue.
-// Other queue settings and future properties survive the whole-document PUT.
+// This builds the tab's local view. Only the edited leaves go over the wire.
 export const getSavedRequestQueueColumnLayout = (document, queueKey) => {
   if (!isRequestQueueColumnLayoutKey(queueKey)) return undefined;
   return resolveQueueLayout(asRecord(document?.preferences?.requestQueue?.columnLayouts), queueKey);
@@ -226,17 +226,30 @@ export const buildQueueColumnLayoutPreferenceDocument = (currentDocument, queueK
   return { ...normalized, preferences: { ...normalized.preferences, requestQueue } };
 };
 
+const pendingLoads = new WeakMap();
+const preferenceUser = (state) =>
+  state.user?.userDetail?.sub ?? state.user?.userDetail?.preferred_username;
+const validDocument = data => data?.schemaVersion === USER_PREFERENCE_SCHEMA_VERSION &&
+  asRecord(data.preferences) === data.preferences &&
+  (!Object.hasOwn(data.preferences, "requestQueue") ||
+    asRecord(data.preferences.requestQueue) === data.preferences.requestQueue);
+
 export const fetchUserPreferences = ({ reload = false, expectedUser } = {}) => {
   return (dispatch, getState) => {
     const current = captureSession(getState);
-    const sameUser = error => current(error) && (!reload || preferenceUser(getState()) === expectedUser);
-    if (!sameUser()) return Promise.resolve(null);
+    const user = preferenceUser(getState());
+    if (!current() || (reload && user !== expectedUser)) return Promise.resolve(null);
+    const operation = {};
+    pendingLoads.set(dispatch, operation);
+    const sameUser = error => current(error) && pendingLoads.get(dispatch) === operation &&
+      preferenceUser(getState()) === user;
     return httpGETRequest(
       API.FOI_USER_PREFERENCES,
       {}
     )
       .then((res) => {
         if (!sameUser()) return null;
+        if (!validDocument(res.data)) throw new Error("Invalid preference document");
         const document =
           normalizeUserPreferenceDocument(res.data);
 
@@ -283,13 +296,13 @@ export const fetchUserPreferences = ({ reload = false, expectedUser } = {}) => {
 };
 
 
-// One in-flight PUT per Redux store for ALL preference updates. The API
-// replaces the whole document, so page-size and layout writes must share
-// the same queue and build their payloads from the latest successful save.
+// One writer per live session. A hung request from a retired session must
+// neither delay the next login nor dispatch to the new store generation.
 const pendingPreferenceSaves = new WeakMap();
-
-const preferenceUser = (state) =>
-  state.user?.userDetail?.sub ?? state.user?.userDetail?.preferred_username;
+const previousOperation = (dispatch, user) => {
+  const previous = pendingPreferenceSaves.get(dispatch);
+  return previous?.user === user && previous?.current() ? previous : null;
+};
 
 // Explicit recovery after authentication. Deduplicate concurrent reloads and
 // order the GET with PUTs because they share the entire preference document.
@@ -302,7 +315,7 @@ export const reloadUserPreferences = () => (dispatch, getState) => {
   const existing = pendingPreferenceReloads.get(dispatch);
   if (existing?.user === user && existing.current()) return existing.promise;
 
-  const previous = pendingPreferenceSaves.get(dispatch) || Promise.resolve();
+  const previous = previousOperation(dispatch, user)?.promise || Promise.resolve();
   const operation = { user, current };
   operation.promise = previous.catch(() => null).then(() => {
     if (!current() || preferenceUser(getState()) !== user) return null;
@@ -313,11 +326,88 @@ export const reloadUserPreferences = () => (dispatch, getState) => {
     }
   });
   pendingPreferenceReloads.set(dispatch, operation);
-  pendingPreferenceSaves.set(dispatch, operation.promise);
+  pendingPreferenceSaves.set(dispatch, operation);
   return operation.promise;
 };
 
-const enqueuePreferenceSave = (buildDocument) => (dispatch, getState) => {
+// Widths, visibility and filter dimensions can be edited independently.
+// Arrays (column order, sort and each multi-select) are single values.
+const sameValue = (a, b) => {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" ||
+      Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length &&
+    keys.every(key => Object.hasOwn(b, key) && sameValue(a[key], b[key]));
+};
+const changedEntries = (before, after, keys, unconfirmed = {}) => Object.fromEntries(
+  keys.filter(key => Object.hasOwn(unconfirmed, key) || !sameValue(before?.[key], after?.[key]))
+    .map(key => [key, after?.[key] ?? null])
+);
+const layoutChanges = (before, after, { field, project }, unconfirmed = {}) => {
+  if (field === "columnFilters") {
+    const filters = value => ({
+      states: value?.states?.length ? value.states : null,
+      types: value?.types?.length ? value.types : null,
+      ...pickFlags(value)
+    });
+    const fields = changedEntries(filters(before[field]), filters(after[field]),
+      ["states", "types", ...Object.keys(queueFlags)], unconfirmed.columnFilters);
+    return Object.keys(fields).length ? { columnFilters: fields } : {};
+  }
+  if (field !== "layout" && field !== "visibility") return { [field]: after[field] ?? null };
+  const original = project ? project(before) : before;
+  const edits = {};
+  for (const prop of field === "layout" ? ["visibility", "widths"] : ["visibility"]) {
+    const keys = Object.keys({ ...asRecord(original[prop]), ...asRecord(after[prop]), ...unconfirmed[prop] });
+    const changes = changedEntries(original[prop], after[prop], keys, unconfirmed[prop]);
+    if (Object.keys(changes).length) edits[prop] = changes;
+  }
+  if (field === "layout" && (Object.hasOwn(unconfirmed, "order") || !sameValue(original.order, after.order))) {
+    edits.order = after.order ?? null;
+  }
+  return edits;
+};
+
+// Match only the edited leaves when retrying or acknowledging a save. A
+// concurrent change elsewhere must never invalidate the user's own edit.
+const selectValues = (shape, source) => Object.fromEntries(Object.entries(shape).map(([key, value]) =>
+  [key, asRecord(value) === value ? selectValues(value, source?.[key]) : source?.[key] ?? null]
+));
+const confirms = (change, queue) => Object.entries(change).every(([key, value]) => {
+  const stored = queue?.[key];
+  if (asRecord(value) === value) {
+    return (stored === undefined || asRecord(stored) === stored) && confirms(value, stored);
+  }
+  return sameValue(value, stored ?? null);
+});
+
+const queuePayload = (state, document, edit, unconfirmed) => {
+  const { key, tab, retry } = edit;
+  const queue = document.preferences.requestQueue;
+  let previous = state.preferences?.requestQueue;
+  let change;
+  if (tab) change = { lastTabs: { [tab]: queue.lastTabs[tab] } };
+  else if (!key) change = { pageSize: queue.pageSize };
+  else {
+    const before = getSavedRequestQueueColumnLayout(state, key) || {};
+    const after = queue.columnLayouts?.[key] || {};
+    const fields = layoutChanges(before, after, edit, unconfirmed);
+    if (!Object.keys(fields).length) return null;
+    change = { columnLayouts: { [key]: fields } };
+    previous = { columnLayouts: { [key]: {
+      ...before,
+      ...(isFilteredQueueLayoutKey(key) && { pageSize: getSavedFilteredQueuePageSize(state, key) })
+    } } };
+  }
+  return {
+    schemaVersion: USER_PREFERENCE_SCHEMA_VERSION,
+    preferences: { requestQueue: change },
+    ...(retry && { expected: selectValues(change, previous) })
+  };
+};
+
+const enqueuePreferenceSave = (buildDocument, edit) => (dispatch, getState) => {
   const current = captureSession(getState);
   const initialState = getState();
   const user = preferenceUser(initialState);
@@ -331,45 +421,66 @@ const enqueuePreferenceSave = (buildDocument) => (dispatch, getState) => {
     return Promise.resolve(null);
   }
 
-  const previousSave = pendingPreferenceSaves.get(dispatch) || Promise.resolve();
+  pendingLoads.delete(dispatch);
+  const previous = previousOperation(dispatch, user);
+  const previousSave = previous?.promise || Promise.resolve();
+  // A timeout can follow a successful commit. Include unacknowledged leaves
+  // in the next edit of this setting, even when reverting to the local default.
+  const unconfirmed = previous?.unconfirmed || new Map();
+  const setting = edit.key + "/" + edit.field;
   const save = previousSave.catch(() => null).then(async () => {
     const state = getState();
     if (!canSave(state)) return null;
 
     const document = buildDocument(state.userPreferences);
-    const res = await httpPUTRequest(API.FOI_USER_PREFERENCES, document);
+    const payload = queuePayload(state.userPreferences, document, edit, unconfirmed.get(setting));
+    if (!payload) return document;
+    if (["layout", "visibility", "columnFilters"].includes(edit.field)) {
+      unconfirmed.set(setting, payload.preferences.requestQueue.columnLayouts[edit.key]);
+    }
+    // Separate resource so an old server cannot mistake an edit for a replacement.
+    const res = await httpPUTRequest(`${API.FOI_USER_PREFERENCES}/queue`, payload, undefined, true, 15000);
 
     // Ignore an old response if the authenticated account changed in this store.
     if (!canSave(getState())) return null;
 
-    const savedDocument = normalizeUserPreferenceDocument(res.data);
-    dispatch(setUserPreferences(savedDocument));
-    return savedDocument;
+    const change = payload.preferences.requestQueue;
+    const queue = res.data?.preferences?.requestQueue;
+    if (!validDocument(res.data) || asRecord(queue) !== queue || !confirms(change, queue) ||
+        (isFilteredQueueLayoutKey(edit.key) && !queue.columnLayouts?.[edit.key])) {
+      throw new Error("Invalid preference acknowledgement");
+    }
+    // This view remains local until hydration. Applying the complete merged
+    // result here could navigate the user to a different tab during a resize.
+    pendingLoads.delete(dispatch);
+    unconfirmed.delete(setting);
+    dispatch(setUserPreferences(document));
+    return document;
   }).catch((error) => {
     if (!current(error)) return null;
-    console.warn("Unable to save user preferences.", error);
+    console.warn("Unable to save user preferences.");
     return null;
   });
 
-  pendingPreferenceSaves.set(dispatch, save);
+  pendingPreferenceSaves.set(dispatch, { current, user, promise: save, unconfirmed });
   return save;
 };
 
-export const saveRequestQueuePageSize = (pageSize) =>
+export const saveRequestQueuePageSize = (pageSize, { retry } = {}) =>
   enqueuePreferenceSave((document) =>
-    buildQueuePageSizePreferenceDocument(document, pageSize)
+    buildQueuePageSizePreferenceDocument(document, pageSize), { field: "pageSize", retry }
   );
 
-export const saveRequestQueueColumnVisibility = (queueKey, visibility) => {
+export const saveRequestQueueColumnVisibility = (queueKey, visibility, { retry } = {}) => {
   // Capture the user's edit at enqueue time, before another event can change it.
   const snapshot = visibility === null || asRecord(visibility) !== visibility
     ? visibility : { ...visibility };
   return enqueuePreferenceSave((document) =>
-    buildQueueColumnVisibilityPreferenceDocument(document, queueKey, snapshot)
+    buildQueueColumnVisibilityPreferenceDocument(document, queueKey, snapshot), { key: queueKey, field: "visibility", retry }
   );
 };
 
-export const saveRequestQueueColumnLayout = (queueKey, overrides) => {
+export const saveRequestQueueColumnLayout = (queueKey, overrides, { retry, project } = {}) => {
   // Snapshot the edit before it enters the same queue as page-size changes.
   const snapshot = overrides && asRecord(overrides) === overrides
     ? {
@@ -378,7 +489,8 @@ export const saveRequestQueueColumnLayout = (queueKey, overrides) => {
       ...(asRecord(overrides.widths) === overrides.widths && { widths: { ...overrides.widths } }),
       ...(Array.isArray(overrides.order) && { order: [...overrides.order] })
     } : overrides;
-  return enqueuePreferenceSave((document) => buildQueueColumnLayoutPreferenceDocument(document, queueKey, snapshot));
+  return enqueuePreferenceSave((document) => buildQueueColumnLayoutPreferenceDocument(document, queueKey, snapshot),
+    { key: queueKey, field: "layout", retry, project });
 };
 
 // Independent sort setting: layout reset/undo and page-size changes leave it
@@ -408,9 +520,10 @@ export const buildQueueSortPreferenceDocument = (currentDocument, queueKey, sort
   return { ...normalized, preferences: { ...normalized.preferences, requestQueue } };
 };
 
-export const saveRequestQueueSortModel = (queueKey, sortModel) => {
+export const saveRequestQueueSortModel = (queueKey, sortModel, { retry } = {}) => {
   const snapshot = Array.isArray(sortModel) ? sortModel.map((item) => item && { ...item }) : sortModel;
-  return enqueuePreferenceSave((document) => buildQueueSortPreferenceDocument(document, queueKey, snapshot));
+  return enqueuePreferenceSave((document) => buildQueueSortPreferenceDocument(document, queueKey, snapshot),
+    { key: queueKey, field: "sortModel", retry });
 };
 
 // Readability is independent of layout and sorting. Use the same serialized
@@ -434,8 +547,9 @@ export const buildQueueWrapTextPreferenceDocument = (currentDocument, queueKey, 
   return { ...normalized, preferences: { ...normalized.preferences, requestQueue } };
 };
 
-export const saveRequestQueueWrapText = (queueKey, wrapText) =>
-  enqueuePreferenceSave((document) => buildQueueWrapTextPreferenceDocument(document, queueKey, wrapText));
+export const saveRequestQueueWrapText = (queueKey, wrapText, { retry } = {}) =>
+  enqueuePreferenceSave((document) => buildQueueWrapTextPreferenceDocument(document, queueKey, wrapText),
+    { key: queueKey, field: "wrapText", retry });
 
 // Separate from the legacy shared page size. The existing serialized writer
 // builds this edit from the latest successful document, just like layout/sort.
@@ -448,8 +562,9 @@ export const buildFilteredQueuePageSizePreferenceDocument = (currentDocument, qu
   requestQueue.columnLayouts = layouts;
   return { ...normalized, preferences: { ...normalized.preferences, requestQueue } };
 };
-export const saveFilteredQueuePageSize = (queueKey, pageSize) =>
-  enqueuePreferenceSave((document) => buildFilteredQueuePageSizePreferenceDocument(document, queueKey, pageSize));
+export const saveFilteredQueuePageSize = (queueKey, pageSize, { retry } = {}) =>
+  enqueuePreferenceSave((document) => buildFilteredQueuePageSizePreferenceDocument(document, queueKey, pageSize),
+    { key: queueKey, field: "pageSize", retry });
 
 // Save a single view property on the latest document. Do not replace the
 // other view's layout or the user's sort, page size and wrap preferences.
@@ -481,17 +596,18 @@ export const buildQueueViewPreferenceDocument = (document, key, field, value) =>
   return { ...normalized, preferences: { ...normalized.preferences, requestQueue } };
 };
 
-export const saveQueueViewPreference = (key, field, value) => {
+export const saveQueueViewPreference = (key, field, value, { retry } = {}) => {
   const snapshot = normalizeViewSetting(key, field, value);
-  return enqueuePreferenceSave(document => buildQueueViewPreferenceDocument(document, key, field, snapshot));
+  return enqueuePreferenceSave(document => buildQueueViewPreferenceDocument(document, key, field, snapshot),
+    { key, field, retry });
 };
 
-export const saveRequestQueueTab = (queueKey, tab) => {
+export const saveRequestQueueTab = (queueKey, tab, { retry } = {}) => {
   if (!getQueueFilterLayoutKey(queueKey, tab)) throw new Error("Unsupported queue tab");
   return enqueuePreferenceSave(current => {
     const document = normalizeUserPreferenceDocument(current);
     const queue = document.preferences.requestQueue;
     queue.lastTabs = { ...asRecord(queue.lastTabs), [queueKey]: tab };
     return document;
-  });
+  }, { tab: queueKey, retry });
 };

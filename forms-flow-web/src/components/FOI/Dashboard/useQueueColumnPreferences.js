@@ -76,8 +76,9 @@ export const useQueueColumnPreferences = ({
 
   // Each action derives from the latest optimistic COMPLETE layout, not from
   // a potentially stale render. The service serializes these snapshots with
-  // page size and reloads. A failed last save restores the server model.
-  const persist = useCallback((update, { restore = false, rememberUndo = false, undoModel, force = false } = {}) => {
+  // page size and reloads. Keep a failed model so a subsequent resize,
+  // reorder or visibility edit includes the other unsaved changes.
+  const persist = useCallback((update, { restore = false, rememberUndo = false, undoModel, force = false, retry = false } = {}) => {
     if (!canPersist || currentScope.current !== scope || !mounted.current) return;
     const current = getEdit()?.model || serverModel;
     const nextModel = normalizeColumnLayout(columns, update(current));
@@ -90,11 +91,13 @@ export const useQueueColumnPreferences = ({
       if (getEdit() !== operation) return;
       const settled = savedDocument
         ? { scope, saved: true, undoModel: previous }
-        : { scope, error: true, failedModel: nextModel, restore, undoModel: previous };
+        : { scope, error: true, model: nextModel, restore, undoModel: previous };
       setEdit(settled);
     };
     try {
-      Promise.resolve(dispatch(saveRequestQueueColumnLayout(queueKey, overrides)))
+      // Compute changes against the same column catalog, including on retry.
+      const project = saved => getColumnLayoutOverrides(columns, saved);
+      Promise.resolve(dispatch(saveRequestQueueColumnLayout(queueKey, overrides, { project, retry })))
         .then(settle, () => settle(null));
     } catch {
       // Synchronous dispatch failures use the same retry/error path as rejected saves.
@@ -103,8 +106,7 @@ export const useQueueColumnPreferences = ({
   }, [canPersist, columns, dispatch, queueKey, scope, serverModel, getEdit, setEdit]);
 
   const handleColumnVisibilityChange = useCallback((model) => persist((current) => ({ ...current, visibility: model })), [persist]);
-  // A divider changes both columns atomically. The existing serialized full
-  // document PUT and optimistic rollback handle the pair as one edit.
+  // A divider changes both columns together in one edit.
   const resizeColumns = useCallback((changes) => {
     const entries = Object.entries(changes || {});
     if (!entries.length || entries.some(([field, width]) => {
@@ -129,10 +131,10 @@ export const useQueueColumnPreferences = ({
     persist(() => normalizeColumnLayout(columns), { restore: true, rememberUndo: true });
   }, [columns, persist]);
   const retrySave = useCallback(() => {
-    if (activeEdit?.error) persist(() => activeEdit.failedModel, {
-      restore: activeEdit.restore, undoModel: activeEdit.undoModel, force: true
+    if (activeEdit?.error && getEdit() === activeEdit) persist(() => activeEdit.model, {
+      restore: activeEdit.restore, undoModel: activeEdit.undoModel, force: true, retry: true
     });
-  }, [activeEdit, persist]);
+  }, [activeEdit, getEdit, persist]);
   const undoReset = useCallback(() => {
     if (activeEdit && !activeEdit.saving && !activeEdit.error && activeEdit.undoModel) persist(() => activeEdit.undoModel, { force: true });
   }, [activeEdit, persist]);
@@ -149,17 +151,17 @@ export const useQueueColumnPreferences = ({
   // Page size remains usable locally during an outage. Make failed persistence
   // visible, and retry only the most recent requested size (not a stale PUT).
   const filtered = isFilteredQueueLayoutKey(queueKey);
-  const saveColumnFilters = useCallback(value =>
-    dispatch(saveQueueViewPreference(queueKey, "columnFilters", value)), [dispatch, queueKey]);
-  const saveNumericAlignment = useCallback(value =>
-    dispatch(saveQueueViewPreference(queueKey, "numericAlignment", value)), [dispatch, queueKey]);
+  const saveColumnFilters = useCallback((value, options) =>
+    dispatch(saveQueueViewPreference(queueKey, "columnFilters", value, options)), [dispatch, queueKey]);
+  const saveNumericAlignment = useCallback((value, options) =>
+    dispatch(saveQueueViewPreference(queueKey, "numericAlignment", value, options)), [dispatch, queueKey]);
   const numericAlignment = useQueueViewSetting(scope, user,
     saved?.numericAlignment === "right" ? "right" : "left",
     canPersist && filtered ? saveNumericAlignment : undefined);
   const [activePageEdit, setPageEdit, getPageEdit] = useScopedQueueEdit(filtered ? scope : user, user);
   const savedPageSize = filtered && canPersist ? getSavedFilteredQueuePageSize(preferenceState, queueKey) : undefined;
   const pageSize = filtered && canPersist ? activePageEdit?.size ?? savedPageSize : legacyPageSize;
-  const persistPageSize = useCallback((size) => {
+  const persistPageSize = useCallback((size, retry = false) => {
     if (!mounted.current || currentScope.current !== scope) return;
     if (!canPersist) {
       setPageEdit(null);
@@ -173,7 +175,8 @@ export const useQueueColumnPreferences = ({
       setPageEdit(result ? null : { user, size: operation.size, error: true });
     };
     try {
-      const action = filtered ? saveFilteredQueuePageSize(queueKey, operation.size) : saveRequestQueuePageSize(size);
+      const action = filtered ? saveFilteredQueuePageSize(queueKey, operation.size, { retry })
+        : saveRequestQueuePageSize(size, { retry });
       Promise.resolve(dispatch(action)).then(settle, () => settle(null));
     } catch {
       // Synchronous dispatch failures use the same retry/error path as rejected saves.
@@ -181,8 +184,8 @@ export const useQueueColumnPreferences = ({
     }
   }, [canPersist, dispatch, user, scope, filtered, queueKey, getPageEdit, setPageEdit]);
   const retryPageSize = useCallback(() => {
-    if (activePageEdit?.error) persistPageSize(activePageEdit.size);
-  }, [activePageEdit, persistPageSize]);
+    if (activePageEdit?.error && getPageEdit() === activePageEdit) persistPageSize(activePageEdit.size, true);
+  }, [activePageEdit, getPageEdit, persistPageSize]);
 
   return {
     supported, canPersist, loading, loadError, retryLoad,

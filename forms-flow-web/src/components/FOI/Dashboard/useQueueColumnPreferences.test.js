@@ -67,7 +67,7 @@ test("restores server layouts and switches teams without leaking the previous la
   fixture.close();
 });
 
-test("keeps the newest optimistic model while older saves finish and rolls back a failed save", async () => {
+test("keeps the newest optimistic model while older saves finish and after failure", async () => {
   const first = deferred();
   const second = deferred();
   const dispatch = jest.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
@@ -76,14 +76,14 @@ test("keeps the newest optimistic model while older saves finish and rolls back 
   act(() => current.handleColumnVisibilityChange({ ...defaults, currentState: false, cfrduedate: true }));
   expect(current.saving).toBe(true);
   expect(current.columnVisibilityModel).toEqual({ ...defaults, currentState: false, cfrduedate: true });
-  expect(saveRequestQueueColumnLayout).toHaveBeenLastCalledWith("intake", { visibility: { currentState: false, cfrduedate: true } });
+  expect(saveRequestQueueColumnLayout).toHaveBeenLastCalledWith("intake", { visibility: { currentState: false, cfrduedate: true } }, { project: expect.any(Function), retry: false });
   fixture.update({ preferenceState: { ...ready, preferences: { requestQueue: { pageSize: 20, columnLayouts: {
     intake: { visibility: { currentState: false } }
   } } } } });
   await act(async () => { first.resolve({ preferences: {} }); await first.promise; });
   expect(current.columnVisibilityModel.cfrduedate).toBe(true);
   await act(async () => { second.resolve(null); await second.promise; });
-  expect(current.columnVisibilityModel).toEqual({ ...defaults, currentState: false });
+  expect(current.columnVisibilityModel).toEqual({ ...defaults, currentState: false, cfrduedate: true });
   expect(current.saveError).toBe(true);
   expect(current.saving).toBe(false);
   fixture.close();
@@ -98,7 +98,7 @@ test("restores only the active queue and does not write when preferences are una
   expect(dispatch).not.toHaveBeenCalled();
   fixture.update({ preferenceState: ready });
   act(() => current.restoreDefaultColumns());
-  expect(saveRequestQueueColumnLayout).toHaveBeenLastCalledWith("intake", null);
+  expect(saveRequestQueueColumnLayout).toHaveBeenLastCalledWith("intake", null, { project: expect.any(Function), retry: false });
   await act(async () => { wait.resolve({ preferences: {} }); await wait.promise; });
   expect(current.columnVisibilityModel).toEqual(defaults);
   expect(current.saveError).toBe(false);
@@ -136,19 +136,19 @@ test("retries the failed column edit and supports undoing a successful reset", a
   const fixture = mount({ dispatch });
   await act(async () => { current.handleColumnVisibilityChange({ ...defaults, currentState: false }); });
   expect(current.saveError).toBe(true);
-  expect(current.columnVisibilityModel).toEqual(defaults);
+  expect(current.columnVisibilityModel).toEqual({ ...defaults, currentState: false });
   await act(async () => { current.retrySave(); });
-  expect(saveRequestQueueColumnLayout).toHaveBeenLastCalledWith("intake", { visibility: { currentState: false } });
+  expect(saveRequestQueueColumnLayout).toHaveBeenLastCalledWith("intake", { visibility: { currentState: false } }, { project: expect.any(Function), retry: true });
   expect(current.saveError).toBe(false);
   fixture.update({ preferenceState: { ...ready, preferences: { requestQueue: { pageSize: 20, columnLayouts: {
     intake: { visibility: { currentState: false } }
   } } } } });
   await act(async () => { current.restoreDefaultColumns(); });
-  expect(saveRequestQueueColumnLayout).toHaveBeenLastCalledWith("intake", null);
+  expect(saveRequestQueueColumnLayout).toHaveBeenLastCalledWith("intake", null, { project: expect.any(Function), retry: false });
   expect(current.canUndoReset).toBe(true);
   fixture.update({ preferenceState: ready });
   await act(async () => { current.undoReset(); });
-  expect(saveRequestQueueColumnLayout).toHaveBeenLastCalledWith("intake", { visibility: { currentState: false } });
+  expect(saveRequestQueueColumnLayout).toHaveBeenLastCalledWith("intake", { visibility: { currentState: false } }, { project: expect.any(Function), retry: false });
   expect(current.canUndoReset).toBe(false);
   fixture.close();
 });
@@ -159,7 +159,7 @@ test("retries the latest page size without changing columns", async () => {
   await act(async () => { current.persistPageSize(50); });
   expect(current.pageSizeSaveError).toBe(true);
   await act(async () => { current.retryPageSize(); });
-  expect(saveRequestQueuePageSize).toHaveBeenLastCalledWith(50);
+  expect(saveRequestQueuePageSize).toHaveBeenLastCalledWith(50, { retry: true });
   expect(current.pageSizeSaveError).toBe(false);
   expect(saveRequestQueueColumnLayout).not.toHaveBeenCalled();
   fixture.close();
@@ -177,10 +177,10 @@ test("combines rapid width, order and visibility edits into the latest complete 
     widths: { currentState: 250 }, order: ["axisRequestId", "cfrduedate", "currentState"] });
   expect(saveRequestQueueColumnLayout).toHaveBeenLastCalledWith("intake", {
     visibility: { cfrduedate: true }, widths: { currentState: 250 }, order: ["axisRequestId", "cfrduedate", "currentState"]
-  });
+  }, { project: expect.any(Function), retry: false });
   expect(dispatch).toHaveBeenCalledTimes(3);
   await act(async () => { wait.resolve(null); await wait.promise; });
-  expect(current.columnLayout.widths).toEqual({});
+  expect(current.columnLayout.widths).toEqual({ currentState: 250 });
   expect(current.saveError).toBe(true);
   fixture.close();
 });
@@ -192,12 +192,12 @@ test("reset and undo include width, order and visibility, without touching page 
   expect(current.columnLayout.widths).toEqual(previous.widths);
   expect(current.isDefault).toBe(false);
   await act(async () => { current.restoreDefaultColumns(); });
-  expect(saveRequestQueueColumnLayout).toHaveBeenLastCalledWith("intake", null);
+  expect(saveRequestQueueColumnLayout).toHaveBeenLastCalledWith("intake", null, { project: expect.any(Function), retry: false });
   fixture.update({ preferenceState: ready });
   expect(current.columnLayout.widths).toEqual({});
   expect(current.canUndoReset).toBe(true);
   await act(async () => { current.undoReset(); });
-  expect(saveRequestQueueColumnLayout).toHaveBeenLastCalledWith("intake", previous);
+  expect(saveRequestQueueColumnLayout).toHaveBeenLastCalledWith("intake", previous, { project: expect.any(Function), retry: false });
   expect(saveRequestQueuePageSize).not.toHaveBeenCalled();
   fixture.close();
 });
@@ -224,9 +224,9 @@ test("saves both sides of a shared divider in one PUT and preserves the other la
   expect(saveRequestQueueColumnLayout).toHaveBeenLastCalledWith("intake", {
     visibility: { cfrduedate: true }, order: ["axisRequestId", "cfrduedate", "currentState"],
     widths: { axisRequestId: 120, currentState: 80, cfrduedate: 150 }
-  });
+  }, { project: expect.any(Function), retry: false });
   await act(async () => { wait.resolve(null); await wait.promise; });
-  expect(current.columnLayout.widths).toEqual({ cfrduedate: 150 });
+  expect(current.columnLayout.widths).toEqual({ axisRequestId: 120, currentState: 80, cfrduedate: 150 });
   expect(current.saveError).toBe(true);
   fixture.close();
 });
@@ -276,8 +276,27 @@ test("synchronous page-size dispatch failure exposes retry and preserves column 
     expect(current.pageSizeSaving).toBe(false);
     expect(current.pageSizeSaveError).toBe(true);
     await act(async () => { current.retryPageSize(); });
-    expect(saveRequestQueuePageSize).toHaveBeenLastCalledWith(50);
+    expect(saveRequestQueuePageSize).toHaveBeenLastCalledWith(50, { retry: true });
     expect(current.pageSizeSaveError).toBe(false);
     expect(saveRequestQueueColumnLayout).not.toHaveBeenCalled();
   } finally { fixture.close(); }
+});
+
+test("failed width survives a later visibility edit and stale retries cannot replace either setting", async () => {
+  const fixture = mount();
+  await act(async () => { current.resizeColumn("currentState", 244); current.persistPageSize(50); });
+  const old = current;
+  await act(async () => {
+    current.handleColumnVisibilityChange({ ...defaults, cfrduedate: true });
+    current.persistPageSize(20);
+    old.retrySave();
+    old.retryPageSize();
+  });
+  expect(fixture.dispatch).toHaveBeenCalledTimes(4);
+  expect(current.saveError && current.pageSizeSaveError).toBe(true);
+  expect(saveRequestQueueColumnLayout).toHaveBeenLastCalledWith("intake", {
+    widths: { currentState: 244 }, visibility: { cfrduedate: true }
+  }, { project: expect.any(Function), retry: false });
+  expect(saveRequestQueuePageSize).toHaveBeenLastCalledWith(20, { retry: false });
+  fixture.close();
 });

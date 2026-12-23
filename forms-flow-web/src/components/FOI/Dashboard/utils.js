@@ -187,9 +187,10 @@ export const getDaysLeft = (params) => {
   }
 };
 
-export const ClickableChip = ({ clicked, sx = {}, color, ...rest }) => {
+export const ClickableChip = ({ clicked, queueChoice = false, sx = {}, color, ...rest }) => {
   return (
     <Chip
+      {...(queueChoice && { component: "button", type: "button", "aria-pressed": clicked })}
       sx={[
         {
           ...(clicked
@@ -206,7 +207,12 @@ export const ClickableChip = ({ clicked, sx = {}, color, ...rest }) => {
           ...sx
         },
         {
-          '&:focus': {
+          // Keyboard focus on another queue must not look like a second selection.
+          '&:focus': queueChoice ? {
+            backgroundColor: clicked ? "#38598A" : "white",
+            color: clicked ? "white" : "#38598A",
+            "&:focus-visible": { outline: "2px solid currentColor", outlineOffset: "-4px" },
+          } : {
             backgroundColor: (color === 'primary' ? "#38598A" : color),
             color: "white",
           }

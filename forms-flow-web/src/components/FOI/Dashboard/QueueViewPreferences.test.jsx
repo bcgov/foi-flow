@@ -13,7 +13,9 @@ import { useQueueColumnFilters } from "./QueueColumnFilters";
 import { ServerQueueGrid } from "./QueueGridSurface";
 import { decorateQueueCell } from "./queueCellPresentation";
 
-jest.mock("../../../apiManager/httpRequestHandler", () => ({ httpPUTRequest: jest.fn() }));
+jest.mock("../../../apiManager/httpRequestHandler", () => ({
+  httpPUTRequest: jest.fn(), httpGETRequest: async () => ({ data: { schemaVersion: 1, preferences: {} } })
+}));
 jest.mock("../../../apiManager/endpoints", () => ({ FOI_USER_PREFERENCES: "/preferences" }));
 jest.mock("../../../actions/FOI/userPreferenceActions", () => ({
   setUserPreferences: document => ({ type: "saved", document })

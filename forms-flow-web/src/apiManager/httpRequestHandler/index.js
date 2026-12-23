@@ -62,8 +62,9 @@ export const httpPOSTRequestBlobResponse = (url, data, token, isBearer = true) =
   });
 };
 
-export const httpPUTRequest = (url, data, token, isBearer = true) => {
+export const httpPUTRequest = (url, data, token, isBearer = true, timeout) => {
   return axios.put(url, data, {
+    ...(timeout && { timeout }),
     headers: {
       Authorization: isBearer
         ? `Bearer ${token || UserService.getToken()}`

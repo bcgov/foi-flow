@@ -35,7 +35,7 @@ test("rolls back failed saves and retries the intended setting", async () => {
   expect(current.wrapSaveError).toBe(true);
   await act(async () => { current.retryWrapSave(); });
   expect(saveRequestQueueWrapText).toHaveBeenCalledTimes(2);
-  expect(saveRequestQueueWrapText).toHaveBeenLastCalledWith("intake", true);
+  expect(saveRequestQueueWrapText).toHaveBeenLastCalledWith("intake", true, { retry: true });
   fixture.close();
 });
 test("optimistically changes wrapping and ignores stale completion after queue switch", async () => {

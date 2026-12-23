@@ -24,6 +24,7 @@ from request_api.utils.util import  cors_preflight, allowedorigins
 from request_api.exceptions import BusinessException, Error
 from request_api.services.userservice import userservice
 from request_api.services.userpreferenceservice import userpreferenceservice
+from request_api.services.queuepreferenceedit import PreferenceConflict
 
 
 import json
@@ -106,6 +107,30 @@ class FOIUserPreferences(Resource):
                 'status': exception.status_code,
                 'message': exception.message
             }, 500
+
+
+@cors_preflight('PUT,OPTIONS')
+@API.route('/foiuser/preferences/queue')
+class FOIQueuePreferenceEdit(Resource):
+    """Change individual queue settings. The original PUT still replaces a document."""
+
+    @staticmethod
+    @TRACER.trace()
+    @cross_origin(origins=allowedorigins())
+    @auth.require
+    def put():
+        try:
+            return userpreferenceservice().savequeueedit(
+                AuthHelper.getuserid(), request.get_json(silent=True)
+            ), 200
+        except PreferenceConflict:
+            return {'status': False, 'message': 'Queue preference changed since the failed save'}, 409
+        except ValueError as exception:
+            return {'status': False, 'message': str(exception)}, 400
+        except BusinessException as exception:
+            return {'status': exception.status_code, 'message': exception.message}, 500
+
+
 @cors_preflight('POST,OPTIONS')
 @API.route('/foiuser/refresh')
 class FOIUserRefresh(Resource):

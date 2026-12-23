@@ -125,6 +125,9 @@ test("rapid filter switching retains optimistic edits, rejects stale callbacks a
   expect(workspace.layout.pageSize).toBe(100);
   await act(async () => { requests.forEach(wait => wait.resolve(null)); await Promise.all(requests.map(wait => wait.promise)); });
   expect(workspace.layout.saveError).toBe(true);
-  expect(workspace.layout.columnLayout.widths.axisRequestId).toBe(190);
+  expect(workspace.layout.columnLayout.widths).toEqual({ axisRequestId: 300 });
+  act(() => renderer.update(render(mine)));
+  expect(workspace.layout.saveError).toBe(true);
+  expect(workspace.layout.columnLayout.widths).toEqual({ axisRequestId: 240, receivedDate: 180 });
   act(() => renderer.unmount());
 });
