@@ -1,3 +1,4 @@
+import ACTION_CONSTANTS from "../../actions/actionConstants";
 import {
   USER_PREFERENCES_SET,
   USER_PREFERENCES_LOAD_FAILED
@@ -17,6 +18,13 @@ const initialState = {
 
 const userPreferences = (state = initialState, action) => {
   switch (action.type) {
+    case ACTION_CONSTANTS.SET_USER_AUTHENTICATION:
+    case ACTION_CONSTANTS.SET_USER_AUTHORIZATION:
+      return action.payload ? state : initialState;
+    case ACTION_CONSTANTS.SET_USER_DETAILS:
+    case ACTION_CONSTANTS.SET_USER_ROLES:
+      return initialState;
+
     case USER_PREFERENCES_SET:
       return {
         ...state,

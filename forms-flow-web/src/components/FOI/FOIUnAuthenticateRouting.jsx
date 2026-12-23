@@ -9,16 +9,10 @@ import Home from "./Home";
 import Admin from "./Admin";
 import Divisions from "./Admin/Divisions";
 import FOIHeader from "./Header";
-import { decrypt } from "../../helper/FOI/helper";
+import { hasBrowserSession } from "../../services/sessionOwnership";
 
 const FOIUnAuthenticateRouting = React.memo((props) => {
-  let isAuth = false;
-
-  const authToken = decrypt(localStorage.getItem("authToken"));
-
-  if (Object.keys(authToken).length > 0) {
-    isAuth = true;
-  }
+  const isAuth = hasBrowserSession();
 
   const dispatch = useDispatch();
 

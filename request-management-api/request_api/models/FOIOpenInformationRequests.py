@@ -1,3 +1,4 @@
+from request_api.queue_pagination import order_queue
 from flask.app import Flask
 from sqlalchemy.sql.schema import ForeignKey
 from .db import  db, ma
@@ -450,7 +451,7 @@ class FOIOpenInformationRequests(db.Model):
         
         sortingcondition = cls.getsorting(sortingitems, sortingorders)
         
-        return subquery_oirequest_queue.order_by(*sortingcondition).paginate(page=page, per_page=size)
+        return order_queue(subquery_oirequest_queue, sortingcondition).paginate(page=page, per_page=size)
 
     @classmethod
     def getsorting(cls, sortingitems, sortingorders, isunion=False):
@@ -473,7 +474,7 @@ class FOIOpenInformationRequests(db.Model):
             sortingcondition.append(cls.findsortfield('receivedDate').desc() if isunion else cls.findfield('receivedDate').desc())
             sortingcondition.append(cls.findsortfield('axisRequestId').desc() if isunion else cls.findfield('axisRequestId').desc())
 
-        #always sort by created_at last to prevent pagination collisions
+        # Keep the creation time ahead of any additional tie-breakers.
         sortingcondition.append(asc('created_at'))
         
         return sortingcondition
@@ -625,8 +626,6 @@ class FOIOpenInformationRequests(db.Model):
             onekeywordfiltercondition = []
             if(_keyword != 'restricted'):
                 for field in filterfields:
-                    if(field == 'idNumber'):
-                        _keyword = _keyword.replace('u-00', '')
                     field_value = cls.findfield(field)
                     if(field == 'requestType' and _keyword.lower() == 'pd'):
                         onekeywordfiltercondition.append(field_value.ilike('%proactive disclosure%'))

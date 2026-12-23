@@ -2,6 +2,7 @@ import { httpGETRequest } from "../../httpRequestHandler";
 import API from "../../endpoints";
 import { catchError } from "./foiServicesUtil";
 import UserService from "../../../services/UserService";
+import { captureSession } from "../../../services/sessionOwnership";
 
 export const fetchHistoricalSearchData = ({
   page = 1,
@@ -19,6 +20,8 @@ export const fetchHistoricalSearchData = ({
   errorCallback,
   dispatch,
 }) => {
+  const current = captureSession();
+  if (!current()) return;
   // let sortingItems = [];
   // let sortingOrders = [];
   // sort.forEach((item) => {
@@ -45,6 +48,7 @@ export const fetchHistoricalSearchData = ({
     UserService.getToken()
   )
     .then((res) => {
+      if (!current()) return;
       if (res.data) {
         callback(res.data);
       } else {
@@ -52,6 +56,7 @@ export const fetchHistoricalSearchData = ({
       }
     })
     .catch((error) => {
+      if (!current(error)) return;
       catchError(error, dispatch);
       errorCallback("Error in fetching historicalsearch for IAO");
     });

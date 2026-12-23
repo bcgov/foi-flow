@@ -1,3 +1,5 @@
+from request_api.queue_pagination import order_queue
+from request_api.queue_export import queue_page
 from request_api.queue_column_filters import filter_queue_columns
 from flask.app import Flask
 from sqlalchemy.dialects import postgresql
@@ -429,7 +431,7 @@ class FOIMinistryRequest(db.Model):
         #subquery for selecting distinct records based on foiministryrequest_id, grouping by foiministryrequestversion_id
         subquery_with_oipc_sql = """
         SELECT DISTINCT ON (foiministryrequest_id) foiministryrequest_id, foiministryrequestversion_id, 
-        CASE WHEN EXISTS (SELECT 1 FROM "FOIRequestOIPC" WHERE fo.foiministryrequest_id = foiministryrequest_id AND fo.foiministryrequestversion_id = foiministryrequestversion_id AND outcomeid IS NULL) THEN NULL ELSE MAX(outcomeid) END AS outcomeid 
+        CASE WHEN BOOL_OR(outcomeid IS NULL) THEN NULL ELSE MAX(outcomeid) END AS outcomeid
         FROM "FOIRequestOIPC" fo GROUP BY foiministryrequest_id, foiministryrequestversion_id ORDER BY foiministryrequest_id, foiministryrequestversion_id DESC
         """
         subquery_with_oipc = text(subquery_with_oipc_sql).columns(FOIRequestOIPC.foiministryrequest_id, FOIRequestOIPC.foiministryrequestversion_id, FOIRequestOIPC.outcomeid).alias("oipcnoneoutcomes")
@@ -781,7 +783,7 @@ class FOIMinistryRequest(db.Model):
             return dbquery.filter(and_(*filtercondition))
 
     @classmethod
-    def getrequestspagination(cls, group, page, size, sortingitems, sortingorders, filterfields, keyword, additionalfilter, userid, isiaorestrictedfilemanager, isministryrestrictedfilemanager, column_filters=None):
+    def getrequestspagination(cls, group, page, size, sortingitems, sortingorders, filterfields, keyword, additionalfilter, userid, isiaorestrictedfilemanager, isministryrestrictedfilemanager, column_filters=None, export=False):
         iaoassignee = aliased(FOIAssignee)
         ministryassignee = aliased(FOIAssignee)
         requestby = 'Ministry'
@@ -791,8 +793,8 @@ class FOIMinistryRequest(db.Model):
         #sorting
         sortingcondition = FOIMinistryRequest.getsorting(sortingitems, sortingorders, iaoassignee, ministryassignee)
 
-        subquery = filter_queue_columns(subquery, column_filters)
-        return subquery.order_by(*sortingcondition).paginate(page=page, per_page=size)
+        subquery = filter_queue_columns(subquery, column_filters, ministry=True)
+        return queue_page(order_queue(subquery, sortingcondition), page, size, export)
     
     @classmethod
     def getsorting(cls, sortingitems, sortingorders, iaoassignee, ministryassignee):
@@ -807,7 +809,7 @@ class FOIMinistryRequest(db.Model):
         if(len(sortingcondition) == 0):
             sortingcondition.append(FOIMinistryRequest.findfield('currentState', iaoassignee, ministryassignee).asc())
 
-        #always sort by created_at last to prevent pagination collisions
+        # Keep the creation time ahead of any additional tie-breakers.
         sortingcondition.append(asc('created_at'))
         
         return sortingcondition
@@ -815,7 +817,8 @@ class FOIMinistryRequest(db.Model):
     @classmethod
     def getfieldforsorting(cls, field, order, iaoassignee, ministryassignee):
         #get one field
-        customizedfields = ['assignedToFormatted', 'ministryAssignedToFormatted', 'duedate', 'cfrduedate', 'ministrySorting', 'onBehalfFormatted', 'extensions', 'isministryrestricted']
+        # Sort by the integer projection instead of the underlying text CASE.
+        customizedfields = ['requestpagecount', 'assignedToFormatted', 'ministryAssignedToFormatted', 'duedate', 'cfrduedate', 'ministrySorting', 'onBehalfFormatted', 'extensions', 'isministryrestricted']
         if(field in customizedfields):
             if(order == 'desc'):
                 return nullslast(desc(field))
@@ -1553,7 +1556,7 @@ class FOIMinistryRequest(db.Model):
         #sorting
         sortingcondition = FOIMinistryRequest.getsorting(params['sortingitems'], params['sortingorders'], iaoassignee, ministryassignee)
 
-        return ministry_queue.order_by(*sortingcondition).paginate(page=params['page'], per_page=params['size'])
+        return order_queue(ministry_queue, sortingcondition).paginate(page=params['page'], per_page=params['size'])
 
     @classmethod
     def advancedsearchsubquery(cls, params, iaoassignee, ministryassignee, userid, requestby, isiaorestrictedfilemanager, isministryrestrictedfilemanager=False):
@@ -2085,8 +2088,6 @@ class FOIMinistryRequest(db.Model):
             onekeywordfiltercondition = []
             #if(_keyword != 'restricted'):
             for field in filterfields:
-                if(field == 'idNumber'):
-                    _keyword = _keyword.replace('u-00', '')
                 field_value = cls.findfield(field, iaoassignee, ministryassignee)
                 condition = field_value.ilike('%'+_keyword+'%')
                 onekeywordfiltercondition.append(condition)            

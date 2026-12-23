@@ -1,5 +1,6 @@
 import { additionalQueueColumns } from "../../additionalQueueColumns";
 import React, { useContext } from "react";
+import { useRequestRowId } from "../../useRequestQueueControls";
 import { useSearchResultQuery } from "../../useSearchResultQuery";
 import { AdvancedResultsControls } from "../../AdvancedResults";
 import QueueSearchResultsGrid from "../../QueueSearchResultsGrid";
@@ -33,6 +34,7 @@ const DataGridAdvancedSearch = ({ userDetail, resultsView }) => {
   } = useContext(ActionContext);
 
   const classes = useStyles();
+  const getRowId = useRequestRowId(searchResults?.data);
 
   const defaultRowsState = { page: 0, pageSize: 100 };
   const [rowsState, setRowsState] = React.useState(
@@ -186,7 +188,7 @@ const DataGridAdvancedSearch = ({ userDetail, resultsView }) => {
           <QueueSearchResultsGrid key="ministryAdvanced" queueKey="ministryAdvanced" userDetail={userDetail}
             resultsView={resultsView} resultControls={resultControls} workspaceClassName={classes.root}
             className="foi-data-grid"
-            getRowId={(row) => row.idNumber}
+            getRowId={getRowId}
             rows={searchResults?.data || []}
             columns={columns}
             rowCount={searchResults?.meta?.total || 0}

@@ -54,13 +54,13 @@ export default function QueueHint({ children, title, onlyIfClipped = false,
   );
 }
 
-export function QueueCellText({ text, className, cellFocused, children }) {
+export const QueueCellText = React.memo(function QueueCellText({ text, className, cellFocused, children }) {
   return (
     <QueueHint title={text} onlyIfClipped cellFocused={cellFocused}>
       <span className={className}>{children ?? text}</span>
     </QueueHint>
   );
-}
+});
 
 function recordsRange(from, to) {
   if (!from || !to) return "";
@@ -91,7 +91,7 @@ function RequestDescription({ idNumber, text, range, open, onClose }) {
   );
 }
 
-export function QueueIdHint({ idNumber, description, from, to, cellFocused }) {
+export const QueueIdHint = React.memo(function QueueIdHint({ idNumber, description, from, to, cellFocused }) {
   const [reading, setReading] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   // Arrow navigation can remove the button without a blur event. Let the
@@ -136,4 +136,4 @@ export function QueueIdHint({ idNumber, description, from, to, cellFocused }) {
       </>}
     </>
   );
-}
+});

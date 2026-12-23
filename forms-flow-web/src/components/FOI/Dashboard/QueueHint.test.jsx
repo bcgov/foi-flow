@@ -33,6 +33,43 @@ test.each([[100, 20, false], [151, 20, true], [100, 40, true]])(
   }
 );
 
+test("unchanged request hints skip range formatting and accept new details for the same ID", () => {
+  const range = jest.spyOn(Date.prototype, "toLocaleDateString");
+  try {
+    const hint = (description, to) =>
+      <QueueIdHint idNumber="ID-1" description={description} from="2025-02-01" to={to} cellFocused />;
+    const view = render(hint("Original", "2025-03-01"));
+    expect(range).toHaveBeenCalled();
+    range.mockClear();
+    view.rerender(hint("Original", "2025-03-01"));
+    expect(range).not.toHaveBeenCalled();
+    view.rerender(hint("Updated", "2025-04-01"));
+    measure(screen.getByText("ID-1"));
+    waitForHint();
+    expect(tip()).toHaveTextContent("Updated");
+    expect(tip()).toHaveTextContent(new Date("2025-04-01").toLocaleDateString());
+    expect(tip()).not.toHaveTextContent("Original");
+  } finally {
+    range.mockRestore();
+  }
+});
+
+test("ordinary cell hints track focus, text and layout changes in a reused cell", () => {
+  const view = render(<QueueCellText text="Before" />);
+  const cell = screen.getByText("Before");
+  measure(cell, 150);
+  view.rerender(<QueueCellText text="Before" cellFocused />);
+  waitForHint();
+  expect(tip()).toHaveTextContent("Before");
+  view.rerender(<QueueCellText text="After" cellFocused className="wrapped" />);
+  expect(cell).toHaveClass("wrapped");
+  expect(cell).toHaveTextContent("After");
+  expect(tip()).toHaveTextContent("After");
+  view.rerender(<QueueCellText text="After" className="wrapped" />);
+  waitForHint();
+  expect(tip()).toBeNull();
+});
+
 test("request ID includes the whole ID, description and date range even when the ID fits", () => {
   const from = new Date(2026, 0, 3);
   const to = new Date(2026, 1, 4);

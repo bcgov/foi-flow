@@ -82,6 +82,26 @@ const businessDay = (date) => {
   return dayjs(date).isBusinessDay();
 };
 
+// Only date and type are used by the calendar calculations. Keep the fixed
+// BC rules separate from per-request deadlines and the current clock.
+const MAX_HOLIDAY_YEARS = 8;
+const annualHolidays = new Map();
+
+const holidaysForYear = (year) => {
+  // The provider treats zero as the current year.
+  if (!year) return hd.getHolidays(year);
+  if (!annualHolidays.has(year)) {
+    const entries = hd.getHolidays(year).map(({ date, type }) =>
+      Object.freeze({ date, type })
+    );
+    if (annualHolidays.size === MAX_HOLIDAY_YEARS) {
+      annualHolidays.delete(annualHolidays.keys().next().value);
+    }
+    annualHolidays.set(year, Object.freeze(entries));
+  }
+  return annualHolidays.get(year);
+};
+
 const getHolidayList = (startYear, endYear) => {
   let holidays = [];
   if (startYear > endYear) {
@@ -90,7 +110,7 @@ const getHolidayList = (startYear, endYear) => {
     endYear = temp;
   }
   for (; startYear <= endYear; startYear++) {
-    holidays = holidays.concat(hd.getHolidays(startYear));
+    holidays = holidays.concat(holidaysForYear(startYear));
   }
   return holidays;
 };
@@ -527,8 +547,20 @@ const getAssignToList = (team) => {
   return getSessionData((`${team.toLowerCase()}AssignToList`).replaceAll('"','')) || [];
 };
 
-const getFullnameTeamList = () => {
-  return getSessionData("fullnameTeamList");
+const getFullnameTeamList = (user) => {
+  const teams = getSessionData("fullnameTeamList");
+  const detail = user.userDetail;
+  const owner = JSON.stringify([detail.sub, detail.preferred_username, detail.groups, user.roles]);
+  if (owner === getSessionData("assignmentOwner")) return teams;
+
+  // A team code alone cannot authorize reuse across a change of account or roles.
+  if (Array.isArray(teams)) {
+    teams.forEach(team => sessionStorage.removeItem(team + "AssignToList"));
+  }
+  sessionStorage.removeItem("fullnameList");
+  sessionStorage.removeItem("fullnameTeamList");
+  saveSessionData("assignmentOwner", owner);
+  return [];
 };
 
 const getMinistryRestrictedTagList = () => {

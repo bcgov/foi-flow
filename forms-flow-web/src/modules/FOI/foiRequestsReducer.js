@@ -1,7 +1,11 @@
+import ACTION_CONSTANTS from "../../actions/actionConstants";
 import FOI_ACTION_CONSTANTS from "../../actions/FOI/foiActionConstants";
 import _ from "lodash";
 const initialState = {
   isLoading: true,
+  initialLoading: true,
+  isQueueLoading: false,
+  queueSession: 0,
   isEventsLoading: true,
   queueFilter: "myRequests",
   queueParams: {
@@ -210,8 +214,29 @@ const initialState = {
 
 const foiRequests = (state = initialState, action) => {
   switch (action.type) {
+    case ACTION_CONSTANTS.SET_USER_AUTHORIZATION:
+    case ACTION_CONSTANTS.SET_USER_AUTHENTICATION:
+      if (action.payload) return state;
+      // Fall through on revocation, including sign-out followed by the same login.
+    case ACTION_CONSTANTS.SET_USER_DETAILS:
+    case ACTION_CONSTANTS.SET_USER_ROLES:
+      return { ...initialState, queueSession: state.queueSession + 1,
+        isLoading: state.initialLoading && Boolean(action.payload),
+        isEventsLoading: false, isAssignedToListLoading: false,
+        isCommentTagListLoading: false };
+    case FOI_ACTION_CONSTANTS.QUEUE_PAGE: {
+      const list = action.ministry ? "foiMinistryRequestsList" : "foiRequestsList";
+      // Keep only the advertised controls across requests. Removing them would
+      // clear the applied filters and issue an unintended unfiltered request.
+      const { queueColumnFilters, queueFlagFilters, queueExportLimit } = state[list]?.meta || {};
+      const result = action.payload || { meta: { queueColumnFilters, queueFlagFilters, queueExportLimit } };
+      // Retire only the unclaimed startup spinner. IS_LOADING belongs to other screens.
+      return { ...state, isQueueLoading: action.status === "pending",
+        initialLoading: false, isLoading: !state.initialLoading && state.isLoading,
+        [list]: { ...result, status: action.status, scope: action.scope } };
+    }
     case FOI_ACTION_CONSTANTS.IS_LOADING:
-      return { ...state, isLoading: action.payload };
+      return { ...state, initialLoading: false, isLoading: action.payload };
     case FOI_ACTION_CONSTANTS.IS_RECORDS_LOADING:
       return { ...state, isRecordsLoading: action.payload };
     case FOI_ACTION_CONSTANTS.IS_EVENTS_LOADING:

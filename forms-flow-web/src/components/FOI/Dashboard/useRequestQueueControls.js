@@ -1,10 +1,33 @@
 import { useCallback, useEffect, useMemo } from "react";
+import SHA256 from "crypto-js/sha256";
 import { batch } from "react-redux";
 import { push } from "connected-react-router";
 import { setQueueFilter, setQueueParams } from "../../../actions/FOI/foiRequestActions";
 import { saveRequestQueuePageSize } from "../../../apiManager/services/FOI/foiUserPreferenceServices";
 
-export const requestRowId = row => `${row.idNumber}-${row.id}`;
+// The API projects applicants and representatives without their internal IDs.
+// Scope the digest to the request and keep their names out of DOM data-id.
+export const requestRowId = row => SHA256(JSON.stringify([
+  row.id, row.ministryrequestid, row.foiopeninforequestid, row.version, row.requestType,
+  row.firstName, row.lastName, row.onBehalfFirstName, row.onBehalfLastName,
+  row.isiaorestricted, row.isministryrestricted, row.proactivedisclosurecategory, row.reportperiod,
+  row.oiReceivedDate, row.publicationDate, row.oiAssignedTo
+])).toString();
+
+export const useRequestRowId = rows => useMemo(() => {
+  // Masking and omitted fields can leave identical projections. Number only
+  // these occurrences on the page, retaining the original API row objects.
+  const counts = new Map();
+  const ids = new Map();
+  for (const row of rows || []) {
+    const key = requestRowId(row);
+    const count = counts.get(key) || 0;
+    counts.set(key, count + 1);
+    ids.set(row, count ? `${key}-${count}` : key);
+  }
+  return row => ids.get(row);
+}, [rows]);
+
 export const iaoRequestUrl = row => row.ministryrequestid
   ? `/foi/foirequests/${row.id}/ministryrequest/${row.ministryrequestid}`
   : `/foi/reviewrequest/${row.id}`;
@@ -12,6 +35,7 @@ export const ministryRequestUrl = row => row.ministryrequestid
   ? `/foi/ministryreview/${row.id}/ministryrequest/${row.ministryrequestid}` : null;
 
 export const useRequestQueueNavigation = ({ rows, dispatch, getRequestUrl }) => {
+  const getRowId = useRequestRowId(rows);
   const openRequestInNewTab = useCallback(row => {
     const url = getRequestUrl(row);
     if (url) window.open(url, "_blank", "noopener,noreferrer");
@@ -19,8 +43,8 @@ export const useRequestQueueNavigation = ({ rows, dispatch, getRequestUrl }) => 
   const getRowFromMouseEvent = useCallback(event => {
     const rowId = event.target?.closest?.(".MuiDataGrid-row")?.dataset.id;
     if (!rowId) return null;
-    return rows.find(row => String(requestRowId(row)) === rowId) || null;
-  }, [rows]);
+    return rows.find(row => getRowId(row) === rowId) || null;
+  }, [rows, getRowId]);
   const renderReviewRequest = useCallback((e, event) => {
     const url = getRequestUrl(e.row);
     if (!url) return;
@@ -37,7 +61,7 @@ export const useRequestQueueNavigation = ({ rows, dispatch, getRequestUrl }) => 
     event.preventDefault();
     openRequestInNewTab(row);
   }, [getRowFromMouseEvent, openRequestInNewTab]);
-  return { renderReviewRequest, handleRowMouseDown, handleRowAuxClick };
+  return { getRowId, renderReviewRequest, handleRowMouseDown, handleRowAuxClick };
 };
 
 export const useRequestQueuePaging = ({ workspace, queueParams, rowsState, requestFilter, dispatch }) => {

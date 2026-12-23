@@ -66,7 +66,7 @@ function Harness({ query }) {
   const controls = useRequestQueuePaging({ workspace, dispatch, requestFilter: view,
     queueParams: params, rowsState: params.rowsState });
   const { page, pageSize, pageSizeReady, handlePageChange } = controls;
-  const { columnFilters, filterControl } = useQueueColumnFilters({ enabled: true, preferences: prefs,
+  const { columnFilters, filterControl } = useQueueColumnFilters({ enabled: true, flagsEnabled: true, preferences: prefs,
     account: user.sub, queueKey: "intake", requestFilter: view, onPageChange: handlePageChange });
   useEffect(() => {
     if (pageSizeReady) query(view, page + 1, pageSize, columnFilters);
@@ -233,3 +233,28 @@ test.each(["extensions", "DaysLeftValue", "requestpagecount", "recordspagecount"
     }
   }
 );
+
+test("flag-only choices persist per tab, including No, until cleared", async () => {
+  const store = storeFor();
+  const query = jest.fn();
+  const first = mount(store, query);
+  click("Next slice");
+  const button = screen.getByText("Filters").closest("button");
+  button.getBoundingClientRect = () => ({ top: 10, left: 10, width: 80, height: 32, bottom: 42, right: 90 });
+  fireEvent.click(button);
+  fireEvent.change(screen.getByLabelText("Restricted"), { target: { value: "false" } });
+  click("Apply filters");
+  await flush();
+  const expected = { states: [], types: [], queueRestricted: false };
+  expect(query).toHaveBeenLastCalledWith("myRequests", 1, 100, expected);
+  click("All");
+  expect(screen.queryByText("Clear filters")).toBeNull();
+  first.unmount();
+  const fresh = storeFor(JSON.parse(JSON.stringify(store.getState().userPreferences)));
+  mount(fresh, query);
+  expect(query).toHaveBeenLastCalledWith("myRequests", 1, 100, expected);
+  click("Clear filters");
+  await flush();
+  expect(query).toHaveBeenLastCalledWith("myRequests", 1, 100, { states: [], types: [] });
+  expect(fresh.getState().userPreferences.preferences.requestQueue.columnLayouts?.[key("myRequests")]?.columnFilters).toBeUndefined();
+});

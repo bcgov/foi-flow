@@ -1,12 +1,14 @@
-import React, { useCallback, useEffect, useMemo } from "react";
+import QueueExport from "../QueueExport";
+import React, { useCallback, useMemo } from "react";
+import { useRequestQueuePage } from "../useRequestQueuePage";
+import { useRequestQueueTab } from "../useRequestQueueTab";
 import { useQueueColumnFilters } from "../QueueColumnFilters";
 import { getQueueHeading, ServerQueueGrid } from "../QueueGridSurface";
-import { requestRowId, ministryRequestUrl, useRequestQueueNavigation, useRequestQueuePaging } from "../useRequestQueueControls";
+import { ministryRequestUrl, useRequestQueueNavigation, useRequestQueuePaging } from "../useRequestQueueControls";
 import "../dashboard.scss";
 import useStyles from "../CustomStyle";
 import { useDispatch, useSelector } from "react-redux";
 import { fetchFOIMinistryRequestListByPage } from "../../../../apiManager/services/FOI/foiRequestServices";
-import Loading from "../../../../containers/Loading";
 import { ClickableChip } from "../utils";
 import Grid from "@mui/material/Grid";
 import Stack from "@mui/material/Stack";
@@ -25,7 +27,8 @@ const Queue = ({ userDetail, tableInfo }) => {
   const requestQueue = useSelector(
     (state) => state.foiRequests.foiMinistryRequestsList
   );
-  const isLoading = useSelector((state) => state.foiRequests.isLoading);
+  const isLoading = useSelector((state) => state.foiRequests.isQueueLoading);
+  const queueSession = useSelector((state) => state.foiRequests.queueSession);
 
   const classes = useStyles();
 
@@ -48,55 +51,38 @@ const Queue = ({ userDetail, tableInfo }) => {
 
   const columns = ministryQueueColumns;
   const queueKey = "ministry";
-  const rows = useMemo(() => {
+  const resultRows = useMemo(() => {
     return requestQueue?.data || [];
   }, [requestQueue]);
 
   const workspace = useQueueWorkspace({
-    rows, rowsLoading: isLoading, columns, queueKey, queueFilter: requestFilter, legacyPageSize: rowsState?.pageSize, userDetail, defaultSortModel: tableInfo.sort, legacySortModel, dispatch
+    rows: resultRows, rowsLoading: isLoading, columns, queueKey, queueFilter: requestFilter, legacyPageSize: rowsState?.pageSize, userDetail, defaultSortModel: tableInfo.sort, legacySortModel, dispatch
   });
   const { columnPreferences, supported, sortModel, workspaceExpanded } = workspace;
   const workspaceSummary = getQueueHeading(requestFilter, { searchActive: workspaceExpanded && keyword });
-  const rowCount = requestQueue?.meta?.total || 0;
   const { pageSize, page, pageSizeReady, requestFilterChange, handleSortChange, handlePageChange,
     handlePageSizeChange, gridSortModel } = useRequestQueuePaging({ workspace, queueParams, rowsState, requestFilter, dispatch });
+  const { ready: tabReady, select: selectTab } = useRequestQueueTab(queueKey, userDetail, requestFilter, requestFilterChange, dispatch);
   const { columnFilters, filterControl } = useQueueColumnFilters({
+    flagsEnabled: requestQueue?.meta?.queueFlagFilters === true,
     enabled: supported && requestQueue?.meta?.queueColumnFilters === true &&
       queueKey === "ministry",
     account: userDetail?.sub ?? userDetail?.preferred_username, queueKey, requestFilter,
     onPageChange: handlePageChange, preferences: columnPreferences
   });
-  const { renderReviewRequest, handleRowMouseDown, handleRowAuxClick } = useRequestQueueNavigation({ rows, dispatch, getRequestUrl: ministryRequestUrl });
+  const { rows, rowCount, loaded, retry } = useRequestQueuePage({
+    dispatch, fetchPage: fetchFOIMinistryRequestListByPage, requestQueue, queueSession, queueKey,
+    ready: tabReady && (!supported || !columnPreferences.loading) && pageSizeReady,
+    page, pageSize, mapSort: updateMinistrySortModel, sortModel, filterFields, keyword, requestFilter,
+    username: userDetail?.preferred_username, columnFilters
+  });
+  const { getRowId, renderReviewRequest, handleRowMouseDown, handleRowAuxClick } = useRequestQueueNavigation({ rows, dispatch, getRequestUrl: ministryRequestUrl });
   const getRowClassName = useCallback((params) => {
     const unassignedClass = params.row.assignedministryperson == null && "not-assigned";
     return clsx(unassignedClass, supported && queueStripeClass({ index: params.indexRelativeToCurrentPage, unassignedClass }));
   }, [supported]);
 
-  useEffect(() => {
-    if ((supported && columnPreferences.loading) || !pageSizeReady) return;
-    const serverSortModel = updateMinistrySortModel(sortModel);
-    // page+1 here, because initial page value is 0 for mui-data-grid
-    dispatch(
-      fetchFOIMinistryRequestListByPage(
-        page + 1,
-        pageSize,
-        serverSortModel,
-        filterFields,
-        keyword,
-        requestFilter,
-        userDetail.preferred_username,
-        columnFilters
-      )
-    );
-  }, [dispatch, page, pageSize, pageSizeReady, sortModel, keyword, requestFilter, filterFields, columnFilters, userDetail.preferred_username, supported, columnPreferences.loading]);
-
-  if (requestQueue === null) {
-    return (
-      <Grid item xs={12} container alignItems="center">
-        <Loading costumStyle={{ position: "relative", marginTop: "4em" }} />
-      </Grid>
-    );
-  }
+  if (!tabReady) return null;
 
   return (
     <>
@@ -143,7 +129,7 @@ const Queue = ({ userDetail, tableInfo }) => {
                 label={"MY REQUESTS"}
                 color="primary"
                 size="small"
-                onClick={() => requestFilterChange("myRequests")}
+                onClick={() => selectTab("myRequests")}
                 clicked={requestFilter === "myRequests"}
               />
               <ClickableChip
@@ -152,7 +138,7 @@ const Queue = ({ userDetail, tableInfo }) => {
                 label={"MY TEAM'S REQUESTS"}
                 color="primary"
                 size="small"
-                onClick={() => requestFilterChange("All")}
+                onClick={() => selectTab("All")}
                 clicked={requestFilter === "All"}
               />
               <ClickableChip
@@ -161,20 +147,26 @@ const Queue = ({ userDetail, tableInfo }) => {
                 label={"WATCHING REQUESTS"}
                 color="primary"
                 size="small"
-                onClick={() => requestFilterChange("watchingRequests")}
+                onClick={() => selectTab("watchingRequests")}
                 clicked={requestFilter === "watchingRequests"}
               />
             </Stack>
           </Grid>
         </Paper>
       </Grid>
-      <ServerQueueGrid filterControl={filterControl} workspace={workspace} columns={columns} workspaceSummary={workspaceSummary}
-        wrapperClassName={classes.root} rows={rows} getRowId={requestRowId} rowCount={rowCount}
+      <ServerQueueGrid key={queueSession} filterControl={<>
+        {filterControl}
+        <QueueExport key={loaded ? "ready" : "unavailable"} workspace={workspace} queueKey={queueKey} user={userDetail}
+          limit={requestQueue?.meta?.queueExportLimit} total={rowCount} loading={!loaded}
+          sort={updateMinistrySortModel(sortModel)} filters={filterFields} keyword={keyword}
+          tab={requestFilter} selection={columnFilters} />
+      </>} workspace={workspace} columns={columns} workspaceSummary={workspaceSummary}
+        wrapperClassName={classes.root} rows={rows} getRowId={getRowId} rowCount={rowCount}
         pageSize={pageSize} page={page} pageSizeReady={pageSizeReady}
         handlePageChange={handlePageChange} handlePageSizeChange={handlePageSizeChange}
         defaultSortModel={tableInfo.sort} sortingOrder={sortingOrder} gridSortModel={gridSortModel}
         handleSortChange={handleSortChange} getRowClassName={getRowClassName}
-        renderReviewRequest={renderReviewRequest} loading={isLoading}
+        renderReviewRequest={renderReviewRequest} loading={isLoading} onRetry={retry}
         onMouseDown={handleRowMouseDown} onAuxClick={handleRowAuxClick} />
     </>
   );

@@ -22,10 +22,16 @@ def parse_queue_filters(args):
             if normalized.difference(pd_names, {"general", "personal"}):
                 raise ValueError("Invalid request type")
         result[field] = sorted(normalized)
+    for key in ("queueOipc", "queuePhased", "queueRestricted"):
+        values = args.getlist(key + "[]") + args.getlist(key)
+        if values:
+            if len(values) != 1 or values[0] not in ("true", "false"):
+                raise ValueError("Invalid request flag")
+            result[key] = values[0] == "true"
     return result
 
 
-def filter_queue_columns(query, column_filters):
+def filter_queue_columns(query, column_filters, *, ministry=False):
     """Intersect selections with existing restrictions before union and pagination."""
     if not column_filters:
         return query
@@ -37,4 +43,14 @@ def filter_queue_columns(query, column_filters):
         if values:
             expression = func.lower(func.trim(cast(projected[field], String)))
             query = query.filter(expression.in_(values))
+    # The dashboard shows missing flags as No. Access restrictions are
+    # already part of the query. Only the endpoint selects the restriction scope.
+    for key, field in (
+        ("queueOipc", "isoipcreview"),
+        ("queuePhased", "isphasedrelease"),
+        ("queueRestricted", "isministryrestricted" if ministry else "isiaorestricted"),
+    ):
+        if key in column_filters:
+            flag = projected[field]
+            query = query.filter(flag.is_(True) if column_filters[key] else flag.is_not(True))
     return query

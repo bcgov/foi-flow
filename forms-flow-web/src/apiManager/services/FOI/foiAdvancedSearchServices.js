@@ -2,6 +2,7 @@ import { httpGETRequest } from "../../httpRequestHandler";
 import API from "../../endpoints";
 import { catchError } from "./foiServicesUtil";
 import UserService from "../../../services/UserService";
+import { captureSession } from "../../../services/sessionOwnership";
 
 export const fetchAdvancedSearchData = ({
   page = 1,
@@ -22,6 +23,8 @@ export const fetchAdvancedSearchData = ({
   errorCallback,
   dispatch,
 }) => {
+  const current = captureSession();
+  if (!current()) return;
   let sortingItems = [];
   let sortingOrders = [];
   sort.forEach((item) => {
@@ -51,6 +54,7 @@ export const fetchAdvancedSearchData = ({
     UserService.getToken()
   )
     .then((res) => {
+      if (!current()) return;
       if (res.data) {
         callback(res.data);
       } else {
@@ -58,6 +62,7 @@ export const fetchAdvancedSearchData = ({
       }
     })
     .catch((error) => {
+      if (!current(error)) return;
       catchError(error, dispatch);
       errorCallback("Error in fetching dashboard advanced search data for IAO");
     });

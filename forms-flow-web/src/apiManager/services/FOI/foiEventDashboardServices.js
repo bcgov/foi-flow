@@ -11,6 +11,7 @@ import {
 import { fetchFOIAssignedToList, fetchFOIMinistryAssignedToList, fetchFOIProcessingTeamList } from "./foiMasterDataServices";
 import { catchError} from './foiServicesUtil';
 import UserService from "../../../services/UserService";
+import { captureSession } from "../../../services/sessionOwnership";
 
 export const fetchFOIEventListByPage = (
   page = 1,
@@ -31,7 +32,9 @@ export const fetchFOIEventListByPage = (
     sortingOrders.push(item.sort);
   });
 
-  return (dispatch) => {
+  return (dispatch, getState) => {
+    const current = captureSession(getState);
+    if (!current()) return;
     // dispatch(setFOIEventList(null));
     dispatch(setFOIEventsLoader(true));
     httpGETRequest(
@@ -52,6 +55,7 @@ export const fetchFOIEventListByPage = (
       UserService.getToken()
     )
       .then((res) => {
+        if (!current()) return;
         if (res.data) {
           dispatch(setFOIEventList(res.data));
           // dispatch(setFOIEventsLoader(false));
@@ -61,6 +65,7 @@ export const fetchFOIEventListByPage = (
         }
       })
       .catch((error) => {
+        if (!current(error)) return;
         catchError(error, dispatch);
       });
   };
@@ -84,7 +89,9 @@ export const fetchFOIMinistryEventListByPage = (
     sortingOrders.push(item.sort);
   });
 
-  return (dispatch) => {
+  return (dispatch, getState) => {
+    const current = captureSession(getState);
+    if (!current()) return;
     // dispatch(setFOIEventList(null));
     dispatch(setFOIEventsLoader(true));    
     httpGETRequest(
@@ -104,6 +111,7 @@ export const fetchFOIMinistryEventListByPage = (
           },
           UserService.getToken())
       .then((res) => {
+        if (!current()) return;
         if (res.data) {
           // dispatch(setFOIMinistryEventList(res.data));
           dispatch(setFOIEventList(res.data));
@@ -116,6 +124,7 @@ export const fetchFOIMinistryEventListByPage = (
         }
       })
       .catch((error) => {
+        if (!current(error)) return;
         catchError(error, dispatch);
       });
   };

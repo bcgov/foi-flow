@@ -33,22 +33,19 @@ const FOIAuthenticateRouting = React.memo((props) => {
   }
 
   useEffect(()=>{
-    // console.log('authenticate')
-    if(props.store){
-      UserService.initKeycloak(props.store, (_err, res) => {
-        if (_err) {
-          dispatch(setUserAuth(false));
-          return;
-        }
-
-        props.store.dispatch(fetchUserPreferences()).then(() => {
-          dispatch(setUserAuth(res.authenticated));
-        });
-      });
-    }
+    if (props.store) UserService.initKeycloak(props.store, (_err, res) => {
+      dispatch(setUserAuth(res.authenticated));
+    });
   },[props.store, dispatch]);
   const userDetail = useSelector(state=> state.user.userDetail);
   const isAuthorized = useSelector(state=> state.user.isAuthorized);
+  const session = useSelector(state => state.foiRequests.queueSession);
+  const loaded = useSelector(state => state.userPreferences.isLoaded);
+
+  useEffect(() => {
+    setApplicantProfileModalOpen(false);
+    if (isAuth && isAuthorized && !loaded) dispatch(fetchUserPreferences());
+  }, [isAuth, isAuthorized, loaded, session, dispatch]);
 
   let isMinistry = false;
   if (Object.entries(userDetail).length !== 0) {
@@ -57,9 +54,9 @@ const FOIAuthenticateRouting = React.memo((props) => {
   }
   return (
       <>
-        {isAuth && Object.entries(userDetail).length !== 0 ? (
+        {isAuth && (!isAuthorized || loaded) && Object.entries(userDetail).length !== 0 ? (
           isAuthorized ? (
-            <>
+            <React.Fragment key={session}>
               <FOIHeader /> 
               <Route exact path="/foi/dashboard">
                   {isMinistry ? (
@@ -101,7 +98,7 @@ const FOIAuthenticateRouting = React.memo((props) => {
                 modalOpen={applicantProfileModalOpen}
                 handleModalClose={handleApplicantModalClose}
               />
-            </>
+            </React.Fragment>
           ) : (
             <Route path="/foi">
               <FOIHeader  unauthorized={true}/> 

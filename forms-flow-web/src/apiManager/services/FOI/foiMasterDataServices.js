@@ -39,6 +39,7 @@ import {
   } from "../../../actions/FOI/foiRequestActions";
   import { fnDone, catchError } from "./foiServicesUtil";
   import UserService from "../../../services/UserService";
+import { captureSession } from "../../../services/sessionOwnership";
   import { replaceUrl, addToFullnameList, getAssignToList, getFullnameTeamList } from "../../../helper/FOI/helper";
   
   export const fetchFOICategoryList = () => {
@@ -120,9 +121,12 @@ import {
         ), "<curentstate>", status), "<bcgovcode>", bcgovcode);
       }     
     }
-    return (dispatch) => {
+    return (dispatch, getState) => {
+      const current = captureSession(getState);
+      if (!current()) return;
       httpGETRequest(apiUrlGETAssignedToList, {}, UserService.getToken())
         .then((res) => {
+          if (!current()) return;
           if (res.data) {
             const foiAssignedToList = res.data;
             let data = foiAssignedToList.map((assignedTo) => {
@@ -137,6 +141,7 @@ import {
           }
         })
         .catch((error) => {
+          if (!current(error)) return;
           console.log("Error while fetching assigned to master data based on requestType ${requestType} and state ${status}", error);
           dispatch(serviceActionError(error));
           dispatch(setFOILoader(false));
@@ -153,9 +158,12 @@ import {
         requestType?.toLowerCase() == 'proactive disclosure'? 'general' : requestType
       );
     }
-    return (dispatch) => {
+    return (dispatch, getState) => {
+      const current = captureSession(getState);
+      if (!current()) return;
       httpGETRequest(apiUrlGETAssignedToList, {}, UserService.getToken())
         .then((res) => {
+          if (!current()) return;
           if (res.data) {
             const foiAssignedToList = res.data;
             let data = foiAssignedToList.map((assignedTo) => {
@@ -173,6 +181,7 @@ import {
           }
         })
         .catch((error) => {
+          if (!current(error)) return;
           console.log(
             `Error while fetching assigned to master data based on requestType ${requestType}`,
             error
@@ -183,110 +192,74 @@ import {
     };
   };
 
-  export const fetchFOIFullAssignedToList = (...rest) => {
-    let fullnameTeamArray = getFullnameTeamList();
-    if (!fullnameTeamArray || !Array.isArray(fullnameTeamArray)) {
-      fullnameTeamArray = [];
+  export const fetchFOIFullAssignedToList = (done = () => {}, active = () => true) => (dispatch, getState) => {
+    const { user } = getState();
+    const ownsSession = captureSession(getState);
+    const current = error => active() && ownsSession(error);
+    if (!current()) return;
+    const teams = getFullnameTeamList(user);
+    if (Array.isArray(teams) && teams.includes("iao")) {
+      dispatch(setFOIFullAssignedToList(getAssignToList("iao")));
+      dispatch(setFOIAssignedToListLoader(false));
+      dispatch(setCommentTagListLoader(false));
+      return;
     }
 
-    if (fullnameTeamArray.includes("iao")) {
-      return (dispatch) => {
-        dispatch(setFOIFullAssignedToList(getAssignToList("iao")));
-        dispatch(setFOIAssignedToListLoader(false));
-        dispatch(setCommentTagListLoader(false));
-      };
-    } else {
-      const done = fnDone(rest);
-      return (dispatch) => {
-        httpGETRequest(
-          API.FOI_GET_ASSIGNEDTO_ALLGROUP_LIST_API,
-          {},
-          UserService.getToken()
-        )
-          .then((res) => {
-            if (res.data) {
-              const foiFullAssignedToList = res.data;
-              let data = foiFullAssignedToList.map((assignedTo) => {
-                return { ...assignedTo };
-              });
-              addToFullnameList(data, "iao");
-              dispatch(setFOIFullAssignedToList(data));
-              dispatch(setFOIAssignedToListLoader(false));
-              done(null, res.data);
-            } else {
-              console.log(
-                "Error while fetching FOI Ops assigned to master data",
-                res
-              );
-              dispatch(serviceActionError(res));
-              dispatch(setFOIAssignedToListLoader(false));
-            }
-            dispatch(setCommentTagListLoader(false));
-          })
-          .catch((error) => {
-            console.log(
-              "Error while fetching FOI Ops assigned to master data",
-              error
-            );
-            dispatch(serviceActionError(error));
-            dispatch(setFOIAssignedToListLoader(false));
-            dispatch(setCommentTagListLoader(false));
-            done(error);
-          });
-      };
-    }
+    const finish = () => {
+      dispatch(setFOIAssignedToListLoader(false));
+      dispatch(setCommentTagListLoader(false));
+    };
+    httpGETRequest(API.FOI_GET_ASSIGNEDTO_ALLGROUP_LIST_API, {}, UserService.getToken())
+      .then(({ data }) => {
+        if (!current()) return;
+        if (!data) throw new Error("Error while fetching FOI Ops assigned to master data");
+        const list = data.map(assignedTo => ({ ...assignedTo }));
+        addToFullnameList(list, "iao");
+        dispatch(setFOIFullAssignedToList(list));
+        finish();
+        done(null, data);
+      })
+      .catch(error => {
+        if (!current(error)) return;
+        dispatch(serviceActionError(error));
+        finish();
+        done(error);
+      });
   };
-  
-  export const fetchFOIMinistryAssignedToList = (govCode, ...rest) => {
-  
-    let fullnameTeamArray = getFullnameTeamList();
-    if(!fullnameTeamArray || !Array.isArray(fullnameTeamArray)) {
-      fullnameTeamArray = [];
-    }
-  
-    if(fullnameTeamArray.includes(govCode.toLowerCase())) {
-      return (dispatch) => {
+
+  export const fetchFOIMinistryAssignedToList = (govCode, done = () => {}, ownsPage) => {
+    return (dispatch, getState) => {
+      const current = ownsPage || captureSession(getState);
+      if (!current()) return;
+      const finish = () => {
+        if (!ownsPage && current()) dispatch(setFOILoader(false));
+      };
+      const teams = getFullnameTeamList(getState().user);
+      if (Array.isArray(teams) && teams.includes(govCode.toLowerCase())) {
         dispatch(setFOIMinistryAssignedToList(getAssignToList(govCode)));
-        dispatch(setFOILoader(false));
-      };
-  
-    } else {
-      const done =fnDone(rest);
-  
-      const apiUrlGETAssignedToList = replaceUrl(
-        API.FOI_GET_ASSIGNEDTO_MINISTRYGROUP_LIST_API,
-        "<govcode>",
-        govCode
-      );
-    
-      return (dispatch) => {
-        httpGETRequest(apiUrlGETAssignedToList, {}, UserService.getToken())
-          .then((res) => {
-            if (res.data) {
-              const foiAssignedToList = res.data;
-              let data = foiAssignedToList.map((assignedTo) => {
-                return { ...assignedTo };
-              });
-              addToFullnameList(data, govCode);
-              dispatch(setFOIMinistryAssignedToList(data));
-              dispatch(setFOILoader(false));
-              done(null, res.data);
-            } else {
-              console.log(`Error while fetching Ministry(${govCode}) assigned to master data`, res);
-              dispatch(serviceActionError(res));
-              dispatch(setFOILoader(false));
-            }
-          })
-          .catch((error) => {
-            console.log(`Error while fetching Ministry(${govCode}) assigned to master data`, error);
-            dispatch(serviceActionError(error));
-            dispatch(setFOILoader(false));
-            done(error);
-          });
-      };
-    }
+        finish();
+        return;
+      }
+      const url = replaceUrl(API.FOI_GET_ASSIGNEDTO_MINISTRYGROUP_LIST_API, "<govcode>", govCode);
+      httpGETRequest(url, {}, UserService.getToken())
+        .then(({ data }) => {
+          if (!current()) return;
+          if (!data) throw new Error("Error while fetching Ministry assigned to master data");
+          const list = data.map(assignedTo => ({ ...assignedTo }));
+          addToFullnameList(list, govCode);
+          dispatch(setFOIMinistryAssignedToList(list));
+          finish();
+          done(null, data);
+        })
+        .catch(error => {
+          if (!current(error)) return;
+          dispatch(serviceActionError(error));
+          finish();
+          done(error);
+        });
+    };
   };
-  
+
   export const fetchFOIDeliveryModeList = () => {
     const firstDeliveryMode = { "deliverymodeid": 0, "name": "Select Delivery Mode" };
     return (dispatch) => {

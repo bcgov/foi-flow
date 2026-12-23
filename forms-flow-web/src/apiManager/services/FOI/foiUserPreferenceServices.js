@@ -1,3 +1,6 @@
+import { batch } from "react-redux";
+import { captureSession } from "../../../services/sessionOwnership";
+import { activeFlags, pickFlags } from "../../../constants/FOI/queueFlags";
 import {
   httpGETRequest,
   httpPUTRequest
@@ -225,7 +228,8 @@ export const buildQueueColumnLayoutPreferenceDocument = (currentDocument, queueK
 
 export const fetchUserPreferences = ({ reload = false, expectedUser } = {}) => {
   return (dispatch, getState) => {
-    const sameUser = () => !reload || preferenceUser(getState()) === expectedUser;
+    const current = captureSession(getState);
+    const sameUser = error => current(error) && (!reload || preferenceUser(getState()) === expectedUser);
     if (!sameUser()) return Promise.resolve(null);
     return httpGETRequest(
       API.FOI_USER_PREFERENCES,
@@ -236,8 +240,6 @@ export const fetchUserPreferences = ({ reload = false, expectedUser } = {}) => {
         const document =
           normalizeUserPreferenceDocument(res.data);
 
-        dispatch(setUserPreferences(document));
-
         const currentQueueParams =
           getState().foiRequests?.queueParams || {};
 
@@ -247,8 +249,12 @@ export const fetchUserPreferences = ({ reload = false, expectedUser } = {}) => {
             pageSize: DEFAULT_REQUEST_QUEUE_PAGE_SIZE
           };
 
-        dispatch(
-          setQueueParams({
+        // Mount the authenticated queue only after both the preference
+        // document and legacy page size have settled. A scoped size can
+        // then override that default without starting a second request.
+        batch(() => {
+          dispatch(setUserPreferences(document));
+          dispatch(setQueueParams({
             ...currentQueueParams,
             rowsState: {
               ...currentRowsState,
@@ -257,13 +263,13 @@ export const fetchUserPreferences = ({ reload = false, expectedUser } = {}) => {
               pageSize:
                 document.preferences.requestQueue.pageSize
             }
-          })
-        );
+          }));
+        });
 
         return document;
       })
       .catch((error) => {
-        if (!sameUser()) return null;
+        if (!sameUser(error)) return null;
         console.warn(
           "Unable to load user preferences; using defaults.",
           error
@@ -290,15 +296,16 @@ const preferenceUser = (state) =>
 const pendingPreferenceReloads = new WeakMap();
 
 export const reloadUserPreferences = () => (dispatch, getState) => {
+  const current = captureSession(getState);
   const user = preferenceUser(getState());
-  if (!user) return Promise.resolve(null);
+  if (!user || !current()) return Promise.resolve(null);
   const existing = pendingPreferenceReloads.get(dispatch);
-  if (existing?.user === user) return existing.promise;
+  if (existing?.user === user && existing.current()) return existing.promise;
 
   const previous = pendingPreferenceSaves.get(dispatch) || Promise.resolve();
-  const operation = { user };
+  const operation = { user, current };
   operation.promise = previous.catch(() => null).then(() => {
-    if (preferenceUser(getState()) !== user) return null;
+    if (!current() || preferenceUser(getState()) !== user) return null;
     return fetchUserPreferences({ reload: true, expectedUser: user })(dispatch, getState);
   }).finally(() => {
     if (pendingPreferenceReloads.get(dispatch) === operation) {
@@ -311,10 +318,11 @@ export const reloadUserPreferences = () => (dispatch, getState) => {
 };
 
 const enqueuePreferenceSave = (buildDocument) => (dispatch, getState) => {
+  const current = captureSession(getState);
   const initialState = getState();
   const user = preferenceUser(initialState);
   const canSave = (state) =>
-    state.userPreferences?.isLoaded &&
+    current() && state.userPreferences?.isLoaded &&
     !state.userPreferences?.loadError &&
     preferenceUser(state) === user;
 
@@ -338,6 +346,7 @@ const enqueuePreferenceSave = (buildDocument) => (dispatch, getState) => {
     dispatch(setUserPreferences(savedDocument));
     return savedDocument;
   }).catch((error) => {
+    if (!current(error)) return null;
     console.warn("Unable to save user preferences.", error);
     return null;
   });
@@ -453,7 +462,7 @@ const normalizeViewSetting = (key, field, value) => {
       list.every(item => typeof item === "string" && item.trim() && item.length <= 100 && !item.includes("\0"));
     if (valid(value?.states) && valid(value?.types) &&
       value.types.every(item => ["General", "Personal", "Proactive Disclosure"].includes(item))) {
-      return { states: [...new Set(value.states)], types: [...new Set(value.types)] };
+      return { states: [...new Set(value.states)], types: [...new Set(value.types)], ...pickFlags(value) };
     }
   }
   throw new Error("Invalid queue view preference");
@@ -465,7 +474,7 @@ export const buildQueueViewPreferenceDocument = (document, key, field, value) =>
   const requestQueue = { ...normalized.preferences.requestQueue };
   const layouts = { ...asRecord(requestQueue.columnLayouts) };
   const layout = writableQueueLayout(requestQueue, layouts, key);
-  if (field === "columnFilters" && !next.states.length && !next.types.length) delete layout.columnFilters;
+  if (field === "columnFilters" && !next.states.length && !next.types.length && !activeFlags(next).length) delete layout.columnFilters;
   else layout[field] = next;
   layouts[key] = layout;
   requestQueue.columnLayouts = layouts;
@@ -475,4 +484,14 @@ export const buildQueueViewPreferenceDocument = (document, key, field, value) =>
 export const saveQueueViewPreference = (key, field, value) => {
   const snapshot = normalizeViewSetting(key, field, value);
   return enqueuePreferenceSave(document => buildQueueViewPreferenceDocument(document, key, field, snapshot));
+};
+
+export const saveRequestQueueTab = (queueKey, tab) => {
+  if (!getQueueFilterLayoutKey(queueKey, tab)) throw new Error("Unsupported queue tab");
+  return enqueuePreferenceSave(current => {
+    const document = normalizeUserPreferenceDocument(current);
+    const queue = document.preferences.requestQueue;
+    queue.lastTabs = { ...asRecord(queue.lastTabs), [queueKey]: tab };
+    return document;
+  });
 };
