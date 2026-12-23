@@ -118,7 +118,7 @@ import RedactionSummary from "./RedactionSummary";
 import { toast } from "react-toastify";
 import HomeIcon from "@mui/icons-material/Home";
 import { RecordsLog } from "../customComponents/Records";
-import { UnsavedModal, ConfirmSaveModal } from "../customComponents";
+import { UnsavedModal } from "../customComponents";
 import {
   DISABLE_GATHERINGRECORDS_TAB,
   SKIP_OPENINFO_MINISTRIES,
