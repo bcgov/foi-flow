@@ -249,6 +249,58 @@ describe("Announcement banner", () => {
     expect(screen.getByText(other.message)).not.toBeVisible();
   });
 
+  test.each([
+    ["admin", { version: 2 }, { version: 3 }],
+    ["emergency", {}, { message: "New instructions" }],
+  ])("an edited %s notice reopens with focus still on its title", async (source, initial, edit) => {
+    const notice = createAnnouncement({ source, ...initial });
+    const view = render(<AnnouncementBanner announcements={[notice]} />);
+    const summary = screen.getByText(notice.title).closest("summary");
+    await toggleNotice(notice.title);
+    summary.focus();
+    expect(summary.closest("details").open).toBe(false);
+    view.rerender(<AnnouncementBanner announcements={[{ ...notice, ...edit }]} />);
+    expect(summary).toHaveFocus();
+    expect(summary.closest("details").open).toBe(true);
+  });
+
+  const linkedNotice = createAnnouncement({
+    source: "admin", version: 1, linkText: "Service status", linkUrl: "https://www.example.com/status",
+  });
+
+  test("an edit keeps focus on a visible link and returns it to the title if removed", () => {
+    const view = render(<AnnouncementBanner announcements={[linkedNotice]} />);
+    const link = screen.getByRole("link");
+    link.focus();
+    view.rerender(<AnnouncementBanner announcements={[{ ...linkedNotice, version: 2 }]} />);
+    expect(link).toHaveFocus();
+    const withoutLink = createAnnouncement({ source: "admin", version: 3 });
+    view.rerender(<AnnouncementBanner announcements={[withoutLink]} />);
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByText(withoutLink.title).closest("summary")).toHaveFocus();
+  });
+
+  test("a revised secondary notice returns focus from its hidden link to its own title", async () => {
+    const first = createAnnouncement({ source: "emergency", title: "Outage" });
+    const view = render(<AnnouncementBanner announcements={[first, linkedNotice]} />);
+    await toggleNotice(linkedNotice.title);
+    const link = screen.getByRole("link");
+    link.focus();
+    view.rerender(<AnnouncementBanner announcements={[first, { ...linkedNotice, version: 2 }]} />);
+    expect(link).not.toBeVisible();
+    expect(screen.getByText(linkedNotice.title).closest("summary")).toHaveFocus();
+  });
+
+  test("a notice that used to have focus cannot take it back from another control", () => {
+    const banner = notice => <><AnnouncementBanner announcements={[notice]} /><input /></>;
+    const view = render(banner(linkedNotice));
+    screen.getByRole("link").focus();
+    const field = screen.getByRole("textbox");
+    field.focus();
+    view.rerender(banner(createAnnouncement({ source: "admin", version: 2 })));
+    expect(field).toHaveFocus();
+  });
+
   test("an untouched second notice opens when it becomes the only notice", () => {
     const next = createAnnouncement({ id: "next", title: "Next", message: "Next message" });
     const view = render(<AnnouncementBanner announcements={[createAnnouncement(), next]} />);

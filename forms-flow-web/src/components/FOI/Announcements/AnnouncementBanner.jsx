@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
@@ -31,21 +31,34 @@ const updatedFormatter = new Intl.DateTimeFormat("en-CA", {timeZone: "America/Va
 
 // Admin revisions are per notice. The emergency revision covers the entire
 // feed, so an edit to another notice must not reset this one's disclosure.
-const noticeKey = (notice) => JSON.stringify([
-  notice.source, notice.id,
-  notice.version ?? [
+const noticeRevision = (notice) =>
+  notice.version ?? JSON.stringify([
     notice.title, notice.message, notice.severity, notice.startsAt,
     notice.expiresAt, notice.linkText, notice.linkUrl,
-  ],
-]);
+  ]);
 
 const AnnouncementItem = ({ announcement, primary, onPrimaryExpandedChange }) => {
+  const summaryRef = useRef(null);
+  const linkFocused = useRef(false);
+  const revision = noticeRevision(announcement);
   const [preference, setPreference] = useState(null);
   const expanded = preference ?? primary;
   const { linkText, linkUrl } = getAnnouncementLink(announcement);
   const { label, Icon } =
     SEVERITY_CONFIG[announcement.severity] ||
     SEVERITY_CONFIG.info;
+
+  useLayoutEffect(() => {
+    setPreference(null);
+  }, [revision]);
+
+  useLayoutEffect(() => {
+    // A poll can remove the focused link or close its parent disclosure.
+    if (linkFocused.current && (!expanded || !linkUrl)) {
+      linkFocused.current = false;
+      summaryRef.current.focus();
+    }
+  }, [expanded, linkUrl]);
 
   useLayoutEffect(() => {
     if (primary) onPrimaryExpandedChange?.(expanded);
@@ -64,6 +77,7 @@ const AnnouncementItem = ({ announcement, primary, onPrimaryExpandedChange }) =>
       onToggle={handleToggle}
     >
       <summary
+        ref={summaryRef}
         className="foi-announcement__toggle"
         aria-label={`${label}: ${announcement.title}`}
       >
@@ -83,7 +97,14 @@ const AnnouncementItem = ({ announcement, primary, onPrimaryExpandedChange }) =>
           <p className="foi-announcement__updated">Updated <time dateTime={announcement.updatedAt}>{updatedFormatter.format(new Date(announcement.updatedAt))} PT</time></p>
         )}
         {linkUrl && (
-          <a className="foi-announcement__link" href={linkUrl} target="_blank" rel="noopener noreferrer">
+          <a
+            className="foi-announcement__link"
+            href={linkUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onFocus={() => { linkFocused.current = true; }}
+            onBlur={() => { linkFocused.current = false; }}
+          >
             {linkText} <OpenInNewIcon fontSize="inherit" aria-hidden="true" focusable="false" />
             <span className="sr-only"> (opens in a new tab)</span>
           </a>
@@ -105,7 +126,7 @@ const AnnouncementBanner = ({ announcements = [], onPrimaryExpandedChange }) => 
     >
       {announcements.map((announcement, index) => (
         <AnnouncementItem
-          key={noticeKey(announcement)}
+          key={JSON.stringify([announcement.source, announcement.id])}
           announcement={announcement}
           primary={index === 0}
           onPrimaryExpandedChange={onPrimaryExpandedChange}
