@@ -1,6 +1,9 @@
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { useSelector } from "react-redux";
 import Button from "@mui/material/Button";
+import FileDownload from "@mui/icons-material/FileDownload";
+import { toast } from "react-toastify";
+import { queueButton } from "./queueButtonStyles";
 import API from "../../../apiManager/endpoints";
 import { httpGETRequest } from "../../../apiManager/httpRequestHandler";
 import { queueColumnParams } from "../../../constants/FOI/queueFlags";
@@ -28,17 +31,24 @@ function download(blob, filename, current) {
 
 export default function QueueExport({ workspace, queueKey, user, limit, total, loading, sort, filters, keyword, tab, selection }) {
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
+  const notice = useRef(null);
   const operation = useRef(null);
   const authorized = useSelector(state => state.user?.isAuthenticated && state.user?.isAuthorized);
   const roles = useSelector(state => state.user?.roles);
   const columns = workspace.layout.gridColumns.filter(c => workspace.columnVisibilityModel[c.field] !== false);
-  const scope = JSON.stringify([authorized, user?.sub, user?.preferred_username, user?.groups, roles,
+  const scope = JSON.stringify([authorized, user?.sub, user?.preferred_username, user?.groups, roles, limit,
     queueKey, sort, filters, keyword, tab, selection, columns.map(c => c.field)]);
+  function dismissNotice() {
+    if (notice.current != null) toast.dismiss(notice.current);
+    notice.current = null;
+  }
+  function notify(show, message) {
+    dismissNotice();
+    notice.current = show(message);
+  }
   useLayoutEffect(() => {
-    setNotice("");
     setBusy(false);
-    return () => { operation.current = null; };
+    return () => { operation.current = null; dismissNotice(); };
   }, [scope]);
 
   if (!authorized || !user?.preferred_username || !exportQueues.includes(queueKey) ||
@@ -48,12 +58,14 @@ export default function QueueExport({ workspace, queueKey, user, limit, total, l
   async function start() {
     const ownsSession = captureSession();
     if (operation.current || !total || loading || !ownsSession()) return;
-    if (total > limit) { setNotice(narrow); return; }
+    if (total > limit) { notify(toast.warning, narrow); return; }
     const id = {};
     operation.current = id;
     const current = error => operation.current === id && ownsSession(error);
     setBusy(true);
-    setNotice("");
+    dismissNotice();
+    const pending = toast.loading("Preparing Excel export...");
+    notice.current = pending;
     try {
       const url = queueKey === "ministry" ? API.FOI_GET_MINISTRY_REQUESTS_PAGE_API : API.FOI_GET_REQUESTS_PAGE_API;
       const response = await httpGETRequest(url, {
@@ -67,19 +79,26 @@ export default function QueueExport({ workspace, queueKey, user, limit, total, l
       if (!current()) return;
       const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Vancouver" }).format(new Date());
       if (!download(blob, "FOI-" + queueKey + "-" + names[tab] + "-Requests-" + date + ".xlsx", current)) return;
-      setNotice(rows.length === 1 ? "1 row exported." : rows.length.toLocaleString() + " rows exported.");
+      if (current()) notify(toast.success, rows.length === 1 ? "1 row exported." : rows.length.toLocaleString() + " rows exported.");
     } catch (error) {
-      if (current(error)) setNotice(error.response?.status === 413 ? narrow : error.response?.status === 429
-        ? "Another export is running. Please retry shortly." : "Export failed. Refresh the queue and try again.");
+      if (!current(error)) return;
+      const status = error.response?.status;
+      if (status === 413) notify(toast.warning, narrow);
+      else if (status === 429) notify(toast.warning, "Another export is running. Please retry shortly.");
+      else notify(toast.error, "Export failed. Refresh the queue and try again.");
     } finally {
-      if (current()) { operation.current = null; setBusy(false); }
+      if (operation.current === id) {
+        if (notice.current === pending) dismissNotice();
+        operation.current = null;
+        setBusy(false);
+      }
     }
   }
-  return <>
-    <Button variant="outlined" size="small" onClick={start} disabled={loading || !total || busy}
+  return (
+    <Button variant="outlined" size="small" sx={queueButton} startIcon={<FileDownload />}
+      onClick={start} disabled={loading || !total || busy}
       aria-busy={busy} title="Export all matching requests using the visible columns">
-      {busy ? "Exporting..." : "Export to Excel"}
+      Export
     </Button>
-    {notice && <span role="status">{notice}</span>}
-  </>;
+  );
 }

@@ -4,7 +4,13 @@ import { Provider } from "react-redux";
 import { createStore } from "redux";
 import { httpGETRequest } from "../../../apiManager/httpRequestHandler";
 import { queueWorkbook } from "./queueWorkbook";
+import { toast } from "react-toastify";
 import QueueExport from "./QueueExport";
+
+jest.mock("react-toastify", () => ({ toast: {
+  loading: jest.fn(), success: jest.fn(),
+  warning: jest.fn(), error: jest.fn(), dismiss: jest.fn()
+} }));
 
 jest.mock("../../../apiManager/endpoints", () => ({
   FOI_GET_REQUESTS_PAGE_API: "/iao", FOI_GET_MINISTRY_REQUESTS_PAGE_API: "/ministry"
@@ -54,6 +60,10 @@ const click = () => fireEvent.click(screen.getByRole("button"));
 let save;
 beforeEach(() => {
   jest.clearAllMocks();
+  toast.loading.mockReturnValue("pending");
+  toast.success.mockReturnValue("done");
+  toast.warning.mockReturnValue("warning");
+  toast.error.mockReturnValue("error");
   save = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   URL.createObjectURL = jest.fn(() => "blob:fixture");
   URL.revokeObjectURL = jest.fn();
@@ -107,7 +117,7 @@ test("empty or oversized queue and unsupported server do not fetch", () => {
   expect(screen.getByRole("button")).toBeDisabled();
   ui.rerender(view({ total: 5001 }));
   click();
-  expect(screen.getByRole("status")).toHaveTextContent("Narrow");
+  expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("Narrow"));
   ui.rerender(view({ limit: undefined }));
   expect(screen.queryByRole("button")).toBeNull();
   expect(httpGETRequest).not.toHaveBeenCalled();
@@ -119,7 +129,10 @@ test("changed account cannot download an old response", async () => {
   const ui = render(view());
   click();
   ui.rerender(view({ user: { sub: "two", preferred_username: "two" } }));
+  expect(toast.dismiss).toHaveBeenCalledWith("pending");
   await act(async () => { finish(result); });
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(toast.error).not.toHaveBeenCalled();
   expect(queueWorkbook).not.toHaveBeenCalled();
   expect(save).not.toHaveBeenCalled();
 });
@@ -129,9 +142,9 @@ test("incomplete response and busy export do not produce a partial file, retry s
     .mockRejectedValueOnce({ response: { status: 429 } }).mockResolvedValueOnce(result);
   render(view());
   await act(async () => { click(); });
-  expect(screen.getByRole("status")).toHaveTextContent("failed");
+  expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("failed"));
   await act(async () => { click(); });
-  expect(screen.getByRole("status")).toHaveTextContent("running");
+  expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("running"));
   expect(save).not.toHaveBeenCalled();
   await act(async () => { click(); });
   expect(save).toHaveBeenCalledTimes(1);
@@ -149,7 +162,7 @@ test("a raw request without Ministry fields or extensions reports one row", asyn
   render(view({ total: 1 }));
   await act(async () => { click(); });
   expect(save).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("status")).toHaveTextContent(/^1 row exported\.$/);
+  expect(toast.success).toHaveBeenCalledWith("1 row exported.");
 });
 
 test.each([
@@ -214,8 +227,35 @@ test.each([
   expect(queueWorkbook).not.toHaveBeenCalled();
   expect(URL.createObjectURL).not.toHaveBeenCalled();
   expect(save).not.toHaveBeenCalled();
-  expect(screen.getByRole("status")).toHaveTextContent("Refresh the queue and try again");
+  expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("Refresh the queue and try again"));
   await act(async () => { click(); });
   expect(save).toHaveBeenCalledTimes(1);
-  expect(screen.getByRole("status")).toHaveTextContent(/^2 rows exported\.$/);
+  expect(toast.success).toHaveBeenCalledWith("2 rows exported.");
+});
+
+test("keeps the label stable and dismisses only this export's toasts", async () => {
+  let finish;
+  httpGETRequest.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const ui = render(view());
+  const button = screen.getByRole("button", { name: "Export" });
+  click();
+  expect(button).toBeDisabled();
+  expect(button).toHaveTextContent("Export");
+  expect(toast.loading).toHaveBeenCalledTimes(1);
+  await act(async () => { finish(result); });
+  expect(button).toBeEnabled();
+  expect(toast.dismiss.mock.calls).toEqual([["pending"]]);
+  expect(toast.success).toHaveBeenCalledWith("2 rows exported.");
+  expect(screen.queryByRole("status")).toBeNull();
+  ui.unmount();
+  expect(toast.dismiss.mock.calls).toEqual([["pending"], ["done"]]);
+});
+
+test("server limit dismisses loading and allows retry", async () => {
+  httpGETRequest.mockRejectedValueOnce({ response: { status: 413 } });
+  render(view());
+  await act(async () => { click(); });
+  expect(toast.dismiss).toHaveBeenCalledWith("pending");
+  expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("Narrow"));
+  expect(screen.getByRole("button")).toBeEnabled();
 });
