@@ -418,12 +418,15 @@ class FOIMinistryRequest(db.Model):
         #ministry filter for group/team
         ministryfilter = FOIMinistryRequest.getgroupfilters(groups)
 
-        #subquery for getting latest version & proper group/team for FOIMinistryRequest
-        subquery_ministry_maxversion = _session.query(FOIMinistryRequest.foiministryrequestid, func.max(FOIMinistryRequest.version).label('max_version')).group_by(FOIMinistryRequest.foiministryrequestid).subquery()
-        joincondition_ministry = [
-            subquery_ministry_maxversion.c.foiministryrequestid == FOIMinistryRequest.foiministryrequestid,
-            subquery_ministry_maxversion.c.max_version == FOIMinistryRequest.version,
-        ]
+        # Check every version, including rows the caller cannot see. A newer
+        # version must suppress an older one even when it fails the filters.
+        # PostgreSQL can use an anti join instead of underestimating the
+        # (id, max(version)) join and repeatedly scanning applicant mappings.
+        newer = aliased(FOIMinistryRequest)
+        has_newer_version = _session.query(newer.foiministryrequestid).filter(
+            newer.foiministryrequestid == FOIMinistryRequest.foiministryrequestid,
+            newer.version > FOIMinistryRequest.version,
+        ).exists()
 
         #subquery for getting extension count
         subquery_extension_count = _session.query(FOIRequestExtension.foiministryrequest_id, func.count(distinct(FOIRequestExtension.foirequestextensionid)).filter(FOIRequestExtension.isactive == True).label('extensions')).group_by(FOIRequestExtension.foiministryrequest_id).subquery()
@@ -644,10 +647,7 @@ class FOIMinistryRequest(db.Model):
 
         basequery = _session.query(
                                 *selectedcolumns
-                            ).join(
-                                subquery_ministry_maxversion,
-                                and_(*joincondition_ministry)
-                            ).join(
+                            ).filter(~has_newer_version).join(
                                 subquery_extension_count,
                                 subquery_extension_count.c.foiministryrequest_id == FOIMinistryRequest.foiministryrequestid,
                                 isouter=True

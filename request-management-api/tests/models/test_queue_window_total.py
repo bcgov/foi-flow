@@ -92,6 +92,34 @@ def test_matching_and_restricted_visibility(queue):
     assert queue(keyword="Raw5").total == 0
 
 
+@pytest.mark.parametrize("group,status,visible", [
+    ("Intake Team", "open", True),
+    ("Other Team", "open", False),
+    ("Intake Team", "closed", False),
+])
+def test_type_filter_uses_latest_ministry_version_before_visibility(queue, session, group, status, visible):
+    # Leave the older version active and matching every filter. It must never
+    # resurface when the latest version changes type, leaves the team or closes.
+    older = session.query(FOIMinistryRequest).one()
+    session.add(FOIRequest(foirequestid=1, version=2, requesttype=" Personal ",
+                           receiveddate=older.created_at, created_at=older.created_at, isactive=True))
+    session.flush()
+    session.add(FOIMinistryRequest(
+        foiministryrequestid=1, version=7, isactive=True, isconsultflag=False,
+        requeststatusid=older.requeststatusid, filenumber="FILE-7", description="Synthetic",
+        duedate=older.duedate, assignedto=USER, assignedgroup=group, requeststatuslabel=status,
+        programareaid=older.programareaid, foirequest_id=1, foirequestversion_id=2,
+    ))
+    session.flush()
+
+    assert queue(filters={"requestType": ["general"]}).total == 0
+    page = queue(size=10, filters={"requestType": ["personal"]})
+    ministry = [(r.ministryrequestid, r.version, r.firstName) for r in page.items if r.ministryrequestid]
+    # No mapping for parent version 2. Never use an applicant from version 1.
+    assert ministry == ([(1, 7, None)] if visible else [])
+    assert page.total == (4 if visible else 3)
+
+
 def test_empty_and_out_of_range(queue):
     empty = queue(keyword="unmatched")
     assert (empty.items, empty.total, empty.pages, empty.has_next) == ([], 0, 0, False)
