@@ -4,8 +4,7 @@ import {
   } from "../../httpRequestHandler";
   import API from "../../endpoints";
   import {
-    serviceActionError,
-    setCorrespondenceEmails,
+    serviceActionError
   } from "../../../actions/FOI/foiRequestActions";
   import UserService from "../../../services/UserService";
   import { replaceUrl } from "../../../helper/FOI/helper";

@@ -9,7 +9,6 @@ import {
   cellTooltipRender,
   selectedMinTooltipRender,
   pagecountcellTooltipRender,
-  calculateFromClosed,
 } from "../utils";
 import {
   isProcessingTeam,
