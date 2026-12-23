@@ -6,14 +6,17 @@
 
 .foi-announcement {
   --announcement-accent: #38598a;
+  --announcement-gutter: 20px;
+  --announcement-gap: 10px;
+  --announcement-icon-size: 22px;
 
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 10px 20px;
   border-left: 4px solid var(--announcement-accent);
   color: #313132;
   box-sizing: border-box;
+}
+
+.foi-announcement + .foi-announcement {
+  border-top: 1px solid rgba(0, 0, 0, 0.12);
 }
 
 .foi-announcement--info {
@@ -36,19 +39,59 @@
   background-color: #e9f4e9;
 }
 
-.foi-announcement__icon {
-  color: var(--announcement-accent);
-  flex-shrink: 0;
-  font-size: 22px !important;
+.foi-announcement__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--announcement-gap);
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 8px var(--announcement-gutter);
+  list-style: none;
+  cursor: pointer;
+  background-color: inherit;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+
+  &:hover .foi-announcement__title {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--announcement-accent);
+    outline-offset: -3px;
+  }
 }
 
-.foi-announcement__content {
-  flex: 1;
-  min-width: 0;
+// Keep the collapse control in reach while scrolling through a long notice.
+@media (min-width: 600px) and (min-height: 480px) {
+  .foi-announcement-poc .foi-announcement__toggle {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+}
+
+.foi-announcement__icon,
+.foi-announcement__chevron {
+  color: var(--announcement-accent);
+  flex-shrink: 0;
+  font-size: var(--announcement-icon-size) !important;
+}
+
+.foi-announcement[open] .foi-announcement__chevron {
+  transform: rotate(180deg);
+}
+
+.foi-announcement:not([open]) .foi-announcement__severity {
+  display: none;
 }
 
 .foi-announcement__heading {
   display: flex;
+  flex: 1;
+  min-width: 0;
   flex-wrap: wrap;
   align-items: baseline;
   column-gap: 6px;
@@ -67,44 +110,23 @@
   overflow-wrap: anywhere;
 }
 
+.foi-announcement__content {
+  padding: 0 var(--announcement-gutter) 12px;
+  padding-left: calc(var(--announcement-gutter) + var(--announcement-icon-size) + var(--announcement-gap));
+}
+
 .foi-announcement__message {
-  margin: 3px 0 0;
+  margin: 0;
   font-size: 14px;
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.foi-announcements__additional {
-  background-color: #f5f5f5;
-  border-bottom: 1px solid #d6d6d6;
-
-  summary {
-    cursor: pointer;
-    padding: 6px 20px;
-    font-size: 13px;
-    color: #38598a;
-    font-weight: 600;
-  }
-
-  summary:hover {
-    background-color: #ebebeb;
-  }
-
-  summary:focus-visible {
-    outline: 2px solid #38598a;
-    outline-offset: -2px;
-  }
-}
-
 @media (max-width: 600px) {
   .foi-announcement {
-    padding: 8px 12px;
-    gap: 8px;
-  }
-
-  .foi-announcements__additional summary {
-    padding: 6px 12px;
+    --announcement-gutter: 12px;
+    --announcement-gap: 8px;
   }
 }
 
@@ -116,6 +138,10 @@
   font-weight: 600;
   text-decoration: underline;
   overflow-wrap: anywhere;
+
+  svg {
+    vertical-align: -0.12em;
+  }
 }
 .foi-announcement__link:focus-visible { outline: 2px solid #38598a; outline-offset: 2px; }
 

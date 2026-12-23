@@ -14,7 +14,11 @@ Service announcements communicate maintenance, outages, degraded service, releas
 | Management | `/foi/admin/announcements` | Offline JSON builder and approved operational publishing procedure |
 | Dependency | FOI API, database and valid session | Frontend/ingress and projected ConfigMap |
 
-Emergency notices have source priority. Within each source, critical notices precede warnings, information and restoration notices; publication time breaks ties. Additional notices can be expanded. Both feeds are independently refreshed, normally every 60 seconds in deployed environments. Failed requests back off and do not invalidate the other feed. Previously confirmed content is retained only until its expiry or five minutes without successful confirmation, whichever comes first. An explicit empty valid feed clears that source. Admin content also clears on authorization failure or session change.
+Emergency notices have source priority. Within each source, critical notices precede warnings, information and restoration notices; publication time breaks ties.
+
+Each notice has its own title row. The first notice opens by default. Other notices start with their titles and severity icons visible. Select a title or focus it and press Enter or Space to show or hide the message, update time and link together. Several notices can be open at once. A manual choice follows that notice through polling and reordering while the banner remains mounted. An untouched notice opens if it moves into first place. A new admin version or a change to an individual emergency notice resets that notice to its default. Reloading the page resets all choices.
+
+Both feeds are independently refreshed, normally every 60 seconds in deployed environments. Failed requests back off and do not invalidate the other feed. Previously confirmed content is retained only until its expiry or five minutes without successful confirmation, whichever comes first. An explicit empty valid feed clears that source. Admin content also clears on authorization failure or session change.
 
 The emergency path is designed to work during API/database/authentication disruption if the frontend shell can still load. It does not replace an independent status page for complete frontend, ingress or cluster outages. Emergency messages must be safe to disclose without application authentication: never include personal information, credentials, case details or restricted incident information.
 
@@ -105,7 +109,8 @@ Use synthetic content and approved DEV/test records. Record the environment, bui
 
 - [ ] Create and save a draft, preview, immediate publish, schedule, edit, withdraw, expire and duplicate; verify history and UTC/PT times. Verify unsaved changes are retained or explicitly discarded, and two tabs cannot silently overwrite each other's revisions.
 - [ ] Verify Admin and non-Admin access with real deployed identities; administrative feed is visible to eligible readers, not anonymous or unauthorized sessions.
-- [ ] Publish both sources. Verify emergency priority, expanded additional notices, severity labels, links opening in a new tab and automatic updates without page reload. Clear using a higher revision; verify no residual banner space.
+- [ ] Publish both sources. Verify emergency priority, severity labels and links opening in a new tab. Clear using a higher revision and verify no residual banner space.
+- [ ] Collapse a single notice and check the title stays visible while the message, time and link disappear. Expand a second notice independently. Check an unchanged poll, a new priority notice, a revised primary notice and expiry while the other notice is collapsed.
 - [ ] With an active banner, navigate the IAO/Ministry queues, request detail tabs, Admin pages, and FOI attachment viewer. Verify navigation, scrolling, fixed headers, modals and bottom actions. Use synthetic unsaved form content and confirm banner refresh does not erase it. Do not save unrelated request changes.
 - [ ] Check keyboard-only operation, visible focus, confirmation/cancel focus return, screen-reader status changes and 125%, 150%, 200% zoom; verify long text and multiple notices remain readable. No claim of full accessibility conformance is made from unit tests alone.
 - [ ] Simulate each feed failing independently in an approved isolated environment. Verify stale/expiry behavior and recovery; confirm production never uses local demo ports or shows the local-development warning.
