@@ -50,6 +50,23 @@ RUN keytool -import -trustcacerts \
     -keystore "$JAVA_HOME/lib/security/cacerts" \
     -storepass changeit \
     -noprompt
+
+# Dec 9 -> Install SSL certificate for outbound Keyccloak calls 
+COPY keycloak-certificates/SwissSign-Gold-CA-G2.crt /app/
+COPY keycloak-certificates/SwissSign-RSA-TLS-Root-2022-1.crt /app/
+
+RUN keytool -importcert -trustcacerts \
+    -alias swisssign-gold-ca-g2 \
+    -file /app/SwissSign-Gold-CA-G2.crt \
+    -keystore "$JAVA_HOME/lib/security/cacerts" \
+    -storepass changeit -noprompt \
+    && keytool -importcert -trustcacerts \
+    -alias swisssign-rsa-tls-root-2022-1 \
+    -file /app/SwissSign-RSA-TLS-Root-2022-1.crt \
+    -keystore "$JAVA_HOME/lib/security/cacerts" \
+    -storepass changeit -noprompt
+#
+
 WORKDIR /app
 VOLUME /tmp
 ENTRYPOINT ["java","-Djava.security.egd=file:/dev/./urandom","-jar","/app/forms-flow-bpm.jar"]

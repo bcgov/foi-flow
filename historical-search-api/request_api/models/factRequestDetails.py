@@ -264,12 +264,12 @@ class factRequestDetails(db.Model):
 
             basequery += ' WHERE ' + ' AND '.join(conditions)
 
-            sortingitem = params.get('sortingitem')
+            sortingitem = str(params.get('sortingitem', '')).lower()
 
             if sortingitem == 'applicantname':
                 sort_column = 'applicantname'
             elif sortingitem == 'requesttype':
-                sort_column = 'requesttype'
+                sort_column = 'requesttypename'
             elif sortingitem == 'axisrequestid':
                 sort_column = 'visualrequestfilenumber'
             elif sortingitem == 'oipcno':
