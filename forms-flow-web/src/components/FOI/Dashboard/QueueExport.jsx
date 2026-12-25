@@ -55,6 +55,30 @@ export default function QueueExport({ workspace, queueKey, user, limit, total, l
       !Object.prototype.hasOwnProperty.call(names, tab) || (queueKey === "ministry" && tab === "unassignedRequests") ||
       !Number.isInteger(limit) || limit <= 0 || limit > 5000) return null;
   const narrow = "More than " + limit.toLocaleString() + " matches. Narrow the filters to export.";
+
+  async function exportWorkbook(current) {
+    const url = queueKey === "ministry" ? API.FOI_GET_MINISTRY_REQUESTS_PAGE_API : API.FOI_GET_REQUESTS_PAGE_API;
+    const response = await httpGETRequest(url, {
+      queueExport: 1, page: 1, size: 1, additionalfilter: tab,
+      sortingitems: sort.map(item => item.field), sortingorders: sort.map(item => item.sort),
+      keyword, filters, ...queueColumnParams(selection)
+    }, UserService.getToken());
+    if (!current()) return;
+    const rows = queueExportRows(response, queueKey, total, limit, selection);
+    const blob = await queueWorkbook(columns, rows, current);
+    if (!current()) return;
+    const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Vancouver" }).format(new Date());
+    if (!download(blob, "FOI-" + queueKey + "-" + names[tab] + "-Requests-" + date + ".xlsx", current)) return;
+    if (current()) notify(toast.success, rows.length === 1 ? "1 row exported." : rows.length.toLocaleString() + " rows exported.");
+  }
+
+  function notifyExportError(error) {
+    const status = error.response?.status;
+    if (status === 413) notify(toast.warning, narrow);
+    else if (status === 429) notify(toast.warning, "Another export is running. Please retry shortly.");
+    else notify(toast.error, "Export failed. Refresh the queue and try again.");
+  }
+
   async function start() {
     const ownsSession = captureSession();
     if (operation.current || !total || loading || !ownsSession()) return;
@@ -67,25 +91,10 @@ export default function QueueExport({ workspace, queueKey, user, limit, total, l
     const pending = toast.loading("Preparing Excel export...");
     notice.current = pending;
     try {
-      const url = queueKey === "ministry" ? API.FOI_GET_MINISTRY_REQUESTS_PAGE_API : API.FOI_GET_REQUESTS_PAGE_API;
-      const response = await httpGETRequest(url, {
-        queueExport: 1, page: 1, size: 1, additionalfilter: tab,
-        sortingitems: sort.map(item => item.field), sortingorders: sort.map(item => item.sort),
-        keyword, filters, ...queueColumnParams(selection)
-      }, UserService.getToken());
-      if (!current()) return;
-      const rows = queueExportRows(response, queueKey, total, limit, selection);
-      const blob = await queueWorkbook(columns, rows, current);
-      if (!current()) return;
-      const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/Vancouver" }).format(new Date());
-      if (!download(blob, "FOI-" + queueKey + "-" + names[tab] + "-Requests-" + date + ".xlsx", current)) return;
-      if (current()) notify(toast.success, rows.length === 1 ? "1 row exported." : rows.length.toLocaleString() + " rows exported.");
+      await exportWorkbook(current);
     } catch (error) {
       if (!current(error)) return;
-      const status = error.response?.status;
-      if (status === 413) notify(toast.warning, narrow);
-      else if (status === 429) notify(toast.warning, "Another export is running. Please retry shortly.");
-      else notify(toast.error, "Export failed. Refresh the queue and try again.");
+      notifyExportError(error);
     } finally {
       if (operation.current === id) {
         if (notice.current === pending) dismissNotice();
