@@ -1,3 +1,4 @@
+import { queueControl as control, queueButton as blue } from "./queueButtonStyles";
 import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQueueViewSetting } from "./useQueueViewSetting";
 import Box from "@mui/material/Box";
@@ -17,8 +18,6 @@ const states = [...new Set(Object.entries(StateEnum)
   .filter(Boolean))].sort((a, b) => a.localeCompare(b));
 const types = ["General", "Personal", "Proactive Disclosure"];
 const empty = { states: [], types: [] };
-const control = { textTransform: "none", whiteSpace: "nowrap", fontWeight: 600, minHeight: 32 };
-const blue = { ...control, color: "#38598A", borderColor: "#38598A" };
 
 function SelectionGroup({ label, options, selected, onChange, searchable }) {
   const [search, setSearch] = useState("");
@@ -137,11 +136,15 @@ function AppliedChoices({ stateLabel, value, onRemove, onOpen, onClear, trigger 
   const flagLabels = flags.map(key => queueFlags[key] + (value[key] ? ": Yes" : ": No"));
   const flagStart = value.states.length + value.types.length;
   const choices = (group, start, names = value[group]) => names.map((name, index) =>
-    <button type="button" key={group + name} data-choice={start + index} className="foi-filter-chip foi-filter-choice"
-      aria-label={"Remove " + name} aria-hidden={start + index >= visible || undefined}
-      tabIndex={start + index >= visible ? -1 : 0} onClick={() => onRemove(group, group === "flags" ? flags[index] : name)}>
-      {name}<span aria-hidden="true">×</span>
-    </button>
+    <span key={group + name} className="foi-filter-chip foi-filter-choice"
+      aria-hidden={start + index >= visible || undefined}>
+      {name}
+      <button type="button" className="foi-filter-remove" data-choice={start + index}
+        aria-label={"Remove " + name} tabIndex={start + index >= visible ? -1 : 0}
+        onClick={() => onRemove(group, group === "flags" ? flags[index] : name)}>
+        ×
+      </button>
+    </span>
   );
   const overflow = remaining > 0 && <>
     <FilterPreview label={stateLabel} choices={value.states.slice(visible)} />

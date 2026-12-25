@@ -183,11 +183,11 @@ const Queue = ({ userDetail, tableInfo, isOITeam }) => {
       </Grid>
       <ServerQueueGrid key={queueSession} filterControl={<>
         <QueueTabSaveNotice tab={requestFilter} retryTab={retryTab} retryingTab={retryingTab} />
-        {filterControl}
         <QueueExport key={loaded ? "ready" : "unavailable"} workspace={workspace} queueKey={queueKey} user={userDetail}
           limit={requestQueue?.meta?.queueExportLimit} total={rowCount} loading={!loaded}
           sort={updateSortModel(sortModel)} filters={filterFields} keyword={keyword}
           tab={requestFilter} selection={columnFilters} />
+        {filterControl}
       </>} workspace={workspace} columns={columns} workspaceSummary={workspaceSummary}
         wrapperClassName={classes.root} rows={rows} getRowId={getRowId} rowCount={rowCount}
         pageSize={pageSize} page={page} pageSizeReady={pageSizeReady}
