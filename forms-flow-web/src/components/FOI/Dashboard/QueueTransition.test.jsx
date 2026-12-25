@@ -49,7 +49,7 @@ const preferences = { isLoaded: true, preferences: {} };
 
 test.each([["IAO", Queue], ["Ministry", MinistryQueue]])("%s retires My on Team failure and retries once", async (_, Component) => {
   const store = createStore(combineReducers({ user: () => user, userPreferences: () => preferences, foiRequests }), applyMiddleware(thunk));
-  const exportButton = () => screen.getByRole("button", { name: /Export to Excel/i });
+  const exportButton = () => screen.getByRole("button", { name: /^Export$/i });
   httpGETRequest.mockReset().mockResolvedValueOnce(response(1))
     .mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(response(2));
   render(<Provider store={store}><Component userDetail={analyst} tableInfo={tableInfo} /></Provider>);
