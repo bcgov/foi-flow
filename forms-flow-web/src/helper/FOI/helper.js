@@ -22,6 +22,18 @@ dayjs.extend(dayjsBusinessDays);
 dayjs.extend(customParseFormat); 
 
 const hd = new DateHolidayjs("CA", "BC");
+hd.setHoliday("12-26", {
+  name: "Boxing Day",
+  type: "public"
+})
+hd.setHoliday("easter", {
+  name: "Easter Sunday",
+  type: "public"
+});
+hd.setHoliday("09-30", {
+  name: "National Day for Truth and Reconciliation",
+  type: "public"
+});
 
 const replaceUrl = (URL, key, value) => {
   return URL.replace(key, value);
