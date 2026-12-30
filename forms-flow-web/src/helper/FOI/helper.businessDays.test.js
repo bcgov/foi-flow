@@ -15,6 +15,11 @@ describe("FOI LDD business-day calculations", () => {
       // Christmas Saturday + Boxing Day Sunday:
       // observed Monday and Tuesday.
       ["2027-12-24", 1, "2027-12-29"],
+
+      ["2026-12-22", 30, "2027-02-05"],
+      ["2027-03-25", 15, "2027-04-19"],
+      // NTR Sunday : observed Monday
+      ["2029-09-19", 8, "2029-10-02"]
     ])(
       "%s + %i business days = %s",
       (start, days, expected) => {

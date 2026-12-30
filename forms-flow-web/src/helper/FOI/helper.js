@@ -26,8 +26,8 @@ hd.setHoliday("12-26", {
   name: "Boxing Day",
   type: "public"
 })
-hd.setHoliday("easter", {
-  name: "Easter Sunday",
+hd.setHoliday("easter 1", {
+  name: "Easter Monday",
   type: "public"
 });
 hd.setHoliday("09-30", {
@@ -191,7 +191,10 @@ const expandHolidays = (holidays) => {
       const newDate = d.add(2, "day").format("YYYY-MM-DD");
       return {...h, date: newDate};
     }
-    if (d.day() === 0 && !isBusinessDay(d.subtract(1, 'day'), holidays)) {
+    const isHoliday = holidays.some((holiday) => {
+      return d.subtract(1, 'day').isSame(holiday.date, "day") && holiday.type === "public"
+    });
+    if (d.day() === 0 && isHoliday) {
       const newDate = d.add(2, "day").format("YYYY-MM-DD");
       return {...h, date: newDate};
     }
