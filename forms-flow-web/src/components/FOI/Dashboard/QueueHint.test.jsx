@@ -192,7 +192,7 @@ test("filters and their summary follow the queue name, with view controls togeth
   fireEvent.click(screen.getByText("Apply filters"));
   waitForHint();
   const summary = screen.getByRole("button", { name: "Remove Personal" });
-  expect(summary).toHaveTextContent("Personal");
+  expect(summary.closest(".foi-filter-choice")).toHaveTextContent("Personal");
   expect(summary).not.toHaveAttribute("title");
   expect(filters.nextElementSibling).toContainElement(summary);
   expect(filters.nextElementSibling).toContainElement(screen.getByText("Clear filters"));

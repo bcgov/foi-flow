@@ -286,7 +286,15 @@ test.each(["ministry", "intake"])("%s flags combine with type, cancel, chip remo
   expect(queueColumnParams(selected(view))).toEqual({
     queueOipc: "true", queuePhased: "false", queueRestricted: "true", queueTypes: ["Personal"]
   });
-  fireEvent.click(view.getByLabelText("Remove Restricted: Yes"));
+  const removeRestricted = view.getByRole("button", { name: "Remove Restricted: Yes" });
+  const chip = removeRestricted.closest(".foi-filter-choice");
+  expect(chip).toHaveTextContent("Restricted: Yes");
+  expect(removeRestricted).toHaveTextContent(/^×$/);
+  fireEvent.click(chip);
+  expect(selected(view).queueRestricted).toBe(true);
+  expect(page).toHaveBeenCalledTimes(1);
+  fireEvent.click(removeRestricted);
+  expect(view.getByText("Filters (3)")).toHaveFocus();
   expect(queueColumnParams(selected(view))).not.toHaveProperty("queueRestricted");
   fireEvent.click(view.getByText("Clear filters"));
   expect(queueColumnParams(selected(view))).toEqual({});
