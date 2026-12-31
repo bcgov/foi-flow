@@ -132,7 +132,6 @@ export const getPublicHoliDays = (startDate, endDate, expandedHolidays) => {
   const endYear = dayjs(endDate).year();
   let holidays = getHolidayList(startYear, endYear);
   if (expandedHolidays) holidays = expandHolidays(holidays);
-  console.log("holidays", holidays)
   for (const entry of holidays) {
     if (
       entry.type === "public" &&
@@ -317,7 +316,6 @@ const calculateDaysRemaining = (endDate, startDate, expandedHolidays = false) =>
   }
   endDate = new Date(endDate);
   const publicHolidays = getPublicHoliDays(startDate, endDate, expandedHolidays);
-  console.log("PUBLIC HOLIDAYS", publicHolidays)
   const weekendDays = countWeekendDays(startDate, endDate);
   const noOfDays = daysBetween(startDate, endDate);
   if (noOfDays < 0) {
