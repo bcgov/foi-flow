@@ -106,11 +106,13 @@ const getHolidayList = (startYear, endYear) => {
   }
   return holidays;
 };
-const getPublicHoliDays = (startDate, endDate) => {
+export const getPublicHoliDays = (startDate, endDate, expandedHolidays) => {
   let publicHoliDays = 0;
   const startYear = dayjs(startDate).year();
   const endYear = dayjs(endDate).year();
-  const holidays = getHolidayList(startYear, endYear);
+  let holidays = getHolidayList(startYear, endYear);
+  if (expandedHolidays) holidays = expandHolidays(holidays);
+  console.log("holidays", holidays)
   for (const entry of holidays) {
     if (
       entry.type === "public" &&
@@ -122,7 +124,7 @@ const getPublicHoliDays = (startDate, endDate) => {
   return publicHoliDays;
 };
 const reconcilePublicHoliDays = (startDate, endDate) => {
-  let publicHoliDays = getPublicHoliDays(startDate, endDate);
+  let publicHoliDays = getPublicHoliDays(startDate, endDate, false);
   endDate = endDate.businessDaysAdd(publicHoliDays);
   startDate = endDate;
   if (publicHoliDays !== 0) {
@@ -183,49 +185,52 @@ const isBusinessDay = (calcDate, holidays) => {
   return isBizDay && !isHoliday;
 }
 
+const getNextAvailableDate = (date, occupiedDates) => {
+  //Function to address collision of holidays on same day
+  while (
+    [0, 6].includes(date.day()) ||
+    occupiedDates.has(date.format("YYYY-MM-DD"))
+  ) {
+    date = date.add(1, "day");
+  }
+
+  occupiedDates.add(date.format("YYYY-MM-DD"));
+  return date.format("YYYY-MM-DD");
+};
+
 const expandHolidays = (holidays) => {
-  // Function to address situation where BC public holiday falls a on weekend (ie. Easter Monday)
+  // Function to address situation where BC public holiday falls on a weekend (ie. Easter Monday, Christmas, Boxing Day etc)
+  
+  // Track public holidays that already fall on weekdays
+  const occupiedDates = new Set(
+    holidays
+      .filter(h => h.type === "public" && ![0, 6].includes(dayjs(h.date).day()))
+      .map(h => dayjs(h.date).format("YYYY-MM-DD"))
+  );
+
   return holidays.map(h => {
+    if (h.type !== "public") return h;
     const d = dayjs(h.date);
+    
     if (d.day() === 6) {
-      const newDate = d.add(2, "day").format("YYYY-MM-DD");
+      const newDate = getNextAvailableDate(d.add(2, "day"), occupiedDates);
       return {...h, date: newDate};
     }
+
     const isHoliday = holidays.some((holiday) => {
-      return d.subtract(1, 'day').isSame(holiday.date, "day") && holiday.type === "public"
+      return d.subtract(1, 'day').isSame(holiday.date, "day") && holiday.type === "public";
     });
     if (d.day() === 0 && isHoliday) {
-      const newDate = d.add(2, "day").format("YYYY-MM-DD");
+      const newDate = getNextAvailableDate(d.add(2, "day"), occupiedDates);
       return {...h, date: newDate};
     }
+
     if (d.day() === 0) {
-      const newDate = d.add(1, "day").format("YYYY-MM-DD");
+      const newDate = getNextAvailableDate(d.add(1, "day"), occupiedDates);
       return {...h, date: newDate};
     }
     return h;
   });
-}
-
-const revertReconciledPublicHolidays = (startDate, endDate) => {
-  let publicHoliDays = getPublicHoliDays(startDate, endDate);
-  endDate = endDate.businessDaysSubtract(publicHoliDays);
-  startDate = endDate;
-  if (publicHoliDays !== 0) {
-    return reconcilePublicHoliDays(startDate, endDate);
-  }
-  return endDate;
-};
-
-const removeBusinessDays = (dateText, days) => {
-  if (!dateText) {
-    return 0;
-  }
-  let startDate = dayjs(dateText);
-  let endDate = startDate.businessDaysSubtract(days);
-
-  return revertReconciledPublicHolidays(startDate, endDate).format(
-    "YYYY-MM-DD"
-  );
 };
 
 const removeBusinessDaysExpanded = (dateText, days) => {
@@ -259,26 +264,27 @@ const daysBetween = (startDate, endDate) => {
   let millisecondsPerDay = 24 * 60 * 60 * 1000;
   return (endDate - startDate) / millisecondsPerDay;
 };
-const calculateDaysRemaining = (endDate, startDate) => {
+const calculateDaysRemaining = (endDate, startDate, expandedHolidays = false) => {
   if (!startDate) {
     startDate = new Date();
   } else {
     startDate = new Date(startDate);
   }
   endDate = new Date(endDate);
-  const publicHoliDays = getPublicHoliDays(startDate, endDate);
+  const publicHolidays = getPublicHoliDays(startDate, endDate, expandedHolidays);
+  console.log("PUBLIC HOLIDAYS", publicHolidays)
   const weekendDays = countWeekendDays(startDate, endDate);
   const noOfDays = daysBetween(startDate, endDate);
   if (noOfDays < 0) {
     return (
       Math.ceil(noOfDays) +
-      Math.round(publicHoliDays) -
+      Math.round(publicHolidays) -
       Math.round(weekendDays)
     )
   } else {
     return (
       Math.floor(noOfDays) -
-      Math.round(publicHoliDays) -
+      Math.round(publicHolidays) -
       Math.round(weekendDays) +
       1
     );
@@ -805,7 +811,6 @@ export {
   getAssignToList,
   getFullnameTeamList,
   ConditionalComponent,
-  removeBusinessDays,
   getMinistryCode,
   errorToast,
   isRequestWatcherOrAssignee,

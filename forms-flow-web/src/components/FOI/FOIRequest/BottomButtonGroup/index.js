@@ -17,7 +17,6 @@ import { ConfirmationModal } from "../../customComponents";
 import ConfirmSaveModal from "../../customComponents/ConfirmSaveModal";
 import {
   formatDate,
-  calculateDaysRemaining,
   ConditionalComponent
 } from "../../../../helper/FOI/helper";
 import { StateEnum } from "../../../../constants/FOI/statusEnum";
